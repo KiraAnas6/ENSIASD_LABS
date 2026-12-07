@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Classroom / Lab Reservation System — API & Pages</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #eee;
+      --text: #040303;
+      --muted: #626262;
+      --line: #d7d7d7;
+      --surface: #f8f8f8;
+      --get: #2563eb; --get-bg: #dbeafe;
+      --post: #15803d; --post-bg: #dcfce7;
+      --patch: #b45309; --patch-bg: #fef3c7;
+      --delete: #b91c1c; --delete-bg: #fee2e2;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, sans-serif; }
+    .wrap { max-width: 1440px; margin: auto; padding: 44px 28px 64px; }
+    header { margin-bottom: 32px; }
+    .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+    h1 { font-size: clamp(28px, 4vw, 42px); margin: 10px 0 8px; letter-spacing: -.04em; }
+    header p { color: var(--muted); margin: 0; font-size: 14px; line-height: 1.6; }
+    section { margin-top: 30px; }
+    .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+    h2 { margin: 0; font-size: 20px; letter-spacing: -.025em; }
+    .hint { color: var(--muted); font-size: 12px; }
+    .legend { display: flex; gap: 8px; flex-wrap: wrap; }
+    .method { display: inline-flex; align-items: center; justify-content: center; min-width: 64px; border-radius: 6px; padding: 5px 8px; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+    .GET { color: var(--get); background: var(--get-bg); }
+    .POST { color: var(--post); background: var(--post-bg); }
+    .PATCH { color: var(--patch); background: var(--patch-bg); }
+    .DELETE { color: var(--delete); background: var(--delete-bg); }
+    .table-shell { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; min-width: 760px; }
+    th { text-align: left; padding: 13px 15px; background: #e4e4e4; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #444; }
+    td { padding: 13px 15px; border-top: 1px solid #e1e1e1; vertical-align: top; font-size: 13px; line-height: 1.55; }
+    tbody tr:hover { background: #f0f0f0; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: #222; background: #e9e9e9; border-radius: 4px; padding: 2px 5px; white-space: nowrap; }
+    .role { color: #555; font-weight: 600; white-space: nowrap; }
+    .page-table { min-width: 680px; }
+    .route { font-weight: 600; }
+    footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
+    @media print { body { background: white; } .wrap { padding: 16px; } .table-shell { overflow: visible; } }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="eyebrow">Project reference · Flask API / Vite frontend</div>
+      <h1>Classroom & Lab Reservation System</h1>
+      <p>API endpoints and application pages at a glance. HTTP methods use consistent colors for quick scanning.</p>
+    </header>
+
+    <section>
+      <div class="section-head">
+        <h2>API Endpoints</h2>
+        <div class="legend" aria-label="HTTP method color legend">
+          <span class="method GET">GET</span><span class="method POST">POST</span>
+          <span class="method PATCH">PATCH</span><span class="method DELETE">DELETE</span>
+        </div>
+      </div>
+      <div class="table-shell">
+        <table>
+          <thead><tr><th>Method</th><th>Endpoint</th><th>Access</th><th>Purpose / Logic</th></tr></thead>
+          <tbody>
+            <tr><td><span class="method POST">POST</span></td><td><code>/auth/login</code></td><td class="role">All</td><td>Verify credentials for an active, non-deleted user and return a JWT.</td></tr>
+            <tr><td><span class="method GET">GET</span></td><td><code>/profile</code></td><td class="role">Authenticated</td><td>Return the current user's profile: id, name, email, phone, role, and active status.</td></tr>
+            <tr><td><span class="method PATCH">PATCH</span></td><td><code>/profile</code></td><td class="role">Authenticated</td><td>Update permitted profile fields; verify current password for password changes and prevent role/status escalation.</td></tr>
+            <tr><td><span class="method GET">GET</span></td><td><code>/rooms/availability</code></td><td class="role">Authenticated</td><td>Compute room status over the default upcoming 2-hour window (or validated interval); include overlapping confirmed reservations and paginate (limit ≤ 12).</td></tr>
+            <tr><td><span class="method GET">GET</span></td><td><code>/rooms/:id</code></td><td class="role">Authenticated</td><td>Fetch room details and recent/upcoming reservations, with teacher contact details for occupied slots.</td></tr>
+            <tr><td><span class="method GET">GET</span></td><td><code>/teachers/:id</code></td><td class="role">Authenticated</td><td>Fetch teacher details and their upcoming/past reservations.</td></tr>
+            <tr><td><span class="method POST">POST</span></td><td><code>/rooms</code></td><td class="role">Admin</td><td>Create a room with a non-empty unique name; initialize active=true and deleted=false.</td></tr>
+            <tr><td><span class="method PATCH">PATCH</span></td><td><code>/rooms/:id</code></td><td class="role">Admin</td><td>Update room information or toggle active status; handle/flag bookings when taking a room offline.</td></tr>
+            <tr><td><span class="method DELETE">DELETE</span></td><td><code>/rooms/:id</code></td><td class="role">Admin</td><td>Soft-delete the room (deleted=true, active=false) after confirmation; handle future reservations.</td></tr>
+            <tr><td><span class="method GET">GET</span></td><td><code>/reservations/upcoming</code></td><td class="role">Authenticated</td><td>Return upcoming confirmed reservations for the current user, with optional day/interval filtering and pagination.</td></tr>
+            <tr><td><span class="method POST">POST</span></td><td><code>/reservations</code></td><td class="role">Teacher</td><td>Validate room, school hours, duration, and availability in an atomic transaction; create a confirmed booking (201) or return conflict (409).</td></tr>
+            <tr><td><span class="method PATCH">PATCH</span></td><td><code>/reservations/:id/cancel</code></td><td class="role">Owner / Admin</td><td>After confirmation and authorization, set reservation status to cancelled.</td></tr>
+            <tr><td><span class="method DELETE">DELETE</span></td><td><code>/reservations/:id</code></td><td class="role">Owner </td><td>Alternative cancellation route (delete/archive), as described in the project plan.</td></tr>
+            <tr><td><span class="method GET">GET</span></td><td><code>/reservations/history</code></td><td class="role">Authenticated</td><td>Search past/recent reservations by room or teacher; filter by day/interval and retain historical joins.</td></tr>
+            <tr><td><span class="method GET">GET</span></td><td><code>/teachers</code></td><td class="role">Admin</td><td>List non-deleted teacher accounts with optional name search and pagination.</td></tr>
+            <tr><td><span class="method POST">POST</span></td><td><code>/teachers</code></td><td class="role">Admin</td><td>Create a teacher account with required fields and unique email; role=teacher, active=true, deleted=false.</td></tr>
+            <tr><td><span class="method PATCH">PATCH</span></td><td><code>/teachers/:id/status</code></td><td class="role">Admin</td><td>Toggle teacher active status; handle upcoming bookings when deactivating.</td></tr>
+            <tr><td><span class="method DELETE">DELETE</span></td><td><code>/teachers/:id</code></td><td class="role">Admin</td><td>Soft-delete teacher (deleted=true, active=false) after confirmation; handle future bookings.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><h2>Application Pages</h2><span class="hint">Routes and main purpose</span></div>
+      <div class="table-shell">
+        <table class="page-table">
+          <thead><tr><th>Page</th><th>Route</th><th>Access</th><th>Main purpose / contents</th></tr></thead>
+          <tbody>
+            <tr><td class="route">Home</td><td><code>/</code></td><td class="role">Public</td><td>Minimal landing, redirect, or basic information; optional if Login or Rooms is the entry point.</td></tr>
+            <tr><td class="route">Login</td><td><code>/login</code></td><td class="role">Public</td><td>Email/password sign-in; save JWT in sessionStorage and redirect to Rooms; display credential or inactive-account errors.</td></tr>
+            <tr><td class="route">Rooms</td><td><code>/rooms</code></td><td class="role">Authenticated</td><td>Main 2-hour availability view; show room statuses, booking teacher, filters, summary, and paginated room cards.</td></tr>
+            <tr><td class="route">Room Details</td><td><code>/rooms/:id</code></td><td class="role">Authenticated</td><td>Room status and booking details; reserve if available, contact teacher if reserved, admin room controls.</td></tr>
+            <tr><td class="route">Reservations</td><td><code>/reservations</code></td><td class="role">Authenticated</td><td>Upcoming reservations with day/time filters; create bookings and cancel own upcoming reservations.</td></tr>
+            <tr><td class="route">History</td><td><code>/history</code></td><td class="role">Authenticated</td><td>Search and filter past/recent reservations; read-only history with pagination.</td></tr>
+            <tr><td class="route">Profile</td><td><code>/profile</code></td><td class="role">Authenticated</td><td>View and edit own permitted profile fields.</td></tr>
+            <tr><td class="route">Teacher Details</td><td><code>/teachers/:id</code></td><td class="role">Authenticated</td><td>Teacher profile and reservation list; activate/deactivate or remove teacher.</td></tr>
+            <tr><td class="route">Teachers</td><td><code>/teachers</code></td><td class="role">Admin</td><td>List/search teachers; links to add teacher and inspect teacher details.</td></tr>
+            <tr><td class="route">Add New Teacher</td><td><code>/teachers/new</code></td><td class="role">Admin</td><td>Create teacher account via teacher form.</td></tr>
+            <tr><td class="route">Add New Room</td><td><code>/rooms/new</code></td><td class="role">Admin</td><td>Create room; room removal/deactivation requires confirmation.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <footer>Prepared from the project planning README. Page routes are shown as proposed frontend routes; API paths are listed as specified in the plan.</footer>
+  </main>
+</body>
+</html>
