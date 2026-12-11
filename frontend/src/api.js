@@ -1,5 +1,5 @@
 import axios from "axios";
-import { clearToken, getToken } from "./tokenService.js";
+import { clearToken, getToken } from "./helpers/tokenService.js";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL,

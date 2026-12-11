@@ -3,56 +3,71 @@ export const PAGE_SIZE = 12;
 // NAV CONFIG
 import {
   FaUsers,
-  FaAddressBook,
-  FaIntercom,
   FaFileInvoice,
-  FaBox,
-  FaUser,
 } from "react-icons/fa6";
-import { LuLayoutDashboard } from "react-icons/lu";
 import { FaTasks } from "react-icons/fa";
+import {
+  LuDoorOpen,
+  LuCalendarCheck,
+  LuHistory,
+  LuUsers,
+  LuUser,
+} from "react-icons/lu";
+
 export const navigationConfig = {
   admin: [
     {
       label: "Classrooms",
-      icon: LuLayoutDashboard,
+      icon: LuDoorOpen,
       destination: "/classrooms",
     },
     {
       label: "Reservations",
-      icon: FaAddressBook,
+      icon: LuCalendarCheck,
       destination: "/reservations",
     },
     {
       label: "History",
-      icon: FaIntercom,
+      icon: LuHistory,
       destination: "/history",
     },
     {
-        label: "Teachers",
-        icon: FaIntercom,
-        destination: "/teachers",
+      label: "Teachers",
+      icon: LuUsers,
+      destination: "/teachers",
     },
     {
       label: "Profile",
-      icon: FaFileInvoice,
+      icon: LuUser,
       destination: "/profile",
     },
   ],
-  teacher: [
+  user: [
     {
       label: "Classrooms",
-      icon: LuLayoutDashboard,
+      icon: LuDoorOpen,
       destination: "/classrooms",
     },
     {
       label: "Reservations",
-      icon: FaAddressBook,
+      icon: LuCalendarCheck,
       destination: "/reservations",
     },
-    { label: "History", icon: FaIntercom, destination: "/history" },
-    { label: "Profile", icon: FaFileInvoice, destination: "/profile" },
-    { label: "Teachers", icon: FaIntercom, destination: "/teachers" },
+    {
+      label: "History",
+      icon: LuHistory,
+      destination: "/history",
+    },
+    {
+      label: "Profile",
+      icon: LuUser,
+      destination: "/profile",
+    },
+    {
+      label: "Teachers",
+      icon: LuUsers,
+      destination: "/teachers",
+    },
   ],
 };
 
@@ -60,7 +75,7 @@ export const ROLE_LABELS = {
   admin: "Admin",
   teacher: "Teacher",
 };
-
+export const APP_NAME = "ENSIASD LABS"
 export const ICON_SITE = "/logo.png";
 
 export const NAV_LINKS = ["About", "Features", "FAQ", "Contact"];

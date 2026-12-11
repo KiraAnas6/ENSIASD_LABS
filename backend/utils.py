@@ -1,11 +1,11 @@
 from datetime import datetime, time, timezone
 from functools import wraps
 from flask import current_app, jsonify, request
-from flask_jwt_extended import get_jwt_identity, jwt_required
+from flask_jwt_extended import get_jwt , get_jwt_identity , jwt_required
 from sqlalchemy import select
-
-from models import User, db
-
+from sqlalchemy.exc import IntegrityError
+from models import *
+from werkzeug.security import generate_password_hash
 
 def get_current_active_user() -> User | None:
     raw_id = get_jwt_identity()
@@ -16,14 +16,14 @@ def get_current_active_user() -> User | None:
     except (TypeError, ValueError):
         return None
 
-    user = db.session.scalar(
-        select(User).where(
-            User.id == user_id,
-            User.deleted.is_(False),
-            User.active.is_(True),
-        )
-    )
-    return user
+    claims = get_jwt()
+    print(claims)
+    return {
+        "id": claims.get("id", user_id),
+        "name": claims.get("name"),
+        "email": claims.get("email"),
+        "role": claims.get("role"),
+    }
 
 
 def role_required(*allowed_roles: str):
@@ -34,9 +34,9 @@ def role_required(*allowed_roles: str):
             user = get_current_active_user()
             if not user:
                 return jsonify({"error": "Account inactive or not found"}), 401
-            if allowed_roles and user.role not in allowed_roles:
+            if allowed_roles and user.get("role") not in allowed_roles:
                 return jsonify({"error": "Forbidden"}), 403
-            return fn(*args, **kwargs, current_user=user)
+            return fn(*args, **kwargs)
 
         return wrapper
 
@@ -62,6 +62,35 @@ def parse_iso_dt(value: str | None) -> datetime | None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
 
+
+
+
+
+def create_user(db, name: str, password: str, email: str = None, role: str = "user") -> User:
+    if not name or not password:
+        raise ValueError("name and password are required")
+
+    new_user = User(name=name, password_hash=generate_password_hash(password), email=email, role=role)
+    db.session.add(new_user)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()          # ← critical
+        raise ValueError("User already exists")
+    db.session.refresh(new_user)
+    return new_user
+      
+def create_classroom(db, prefix : str , number : str) -> None:
+    # consturct the name
+    modified = prefix
+    if not prefix.startswith("#") :
+        modified = "#" + prefix
+    name = modified + number
+    new_class = Lab(name=name)
+    
+    db.session.add(new_class)
+    db.session.commit()
+    db.session.refresh(new_class)   
 
 def day_bounds_utc(day_str: str | None) -> tuple[datetime | None, datetime | None]:
     if not day_str:
