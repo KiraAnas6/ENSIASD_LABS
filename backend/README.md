@@ -11,3 +11,7 @@ project/
 ├── run.py              # Dev entry point: imports app, calls app.run()
 └── requirements.txt    # Pinned dependencies for reproducible installs   
 ```
+
+``` pwsh
+./venv/Scripts/activate # activate the virutal enviroment before working
+```
