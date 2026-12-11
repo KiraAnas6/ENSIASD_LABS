@@ -14,98 +14,132 @@ Borders => #868686
 
 */
 // COMPONENTS :
+import { useLayoutEffect } from "react";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
+
 import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
-import Classroms from "./pages/Classroms";
-import Teachers from "./pages/Teachers";
-import History from "./pages/History";
-// PAGES :
+import ToastContainer from "./components/ToastContainer";
+
 import Home from "./pages/index";
 import Login from "./pages/Login";
+import Classroms from "./pages/Classroms";
+import Teachers from "./pages/Teachers";
+import Profile from "./pages/Profile";
+import Reservations from "./pages/Reservations";
+import History from "./pages/History";
+import NotFound from "./pages/NotFound";
+
+import useToast from "./hooks/useToast";
+import { setupInterceptors } from "./api";
+
+// Shared layout for authenticated pages.
+// Individual pages already provide their own padding.
 const LayoutWithNavbar = ({ children }) => {
   return (
-    <div className="flex">
+    <div className="flex min-h-dvh">
       <Navbar />
-      <div className="flex-1">{children}</div>
+
+      <div className="min-w-0 flex-1">
+        {children}
+      </div>
     </div>
   );
 };
-import { createBrowserRouter, RouterProvider } from "react-router-dom";
-import Profile from "./pages/Profile";
-import { getTokenPayload } from "./helpers/tokenService";
-import MyReservations from "./pages/Reservations";
+
+// Combines route protection with the dashboard layout.
+const DashboardPage = ({ allowedRoles, children }) => {
+  return (
+    <ProtectedRoute allowedRoles={allowedRoles}>
+      <LayoutWithNavbar>
+        {children}
+      </LayoutWithNavbar>
+    </ProtectedRoute>
+  );
+};
 
 const router = createBrowserRouter([
   {
     path: "/",
-    element: (
-      <LayoutWithNavbar>
-        <Home />
-      </LayoutWithNavbar>
-    ),
-  },
-  {
-    path: "/classrooms",
-    element: (
-      <ProtectedRoute allowedRoles={["user" , "admin"]}>
-        <LayoutWithNavbar>
-          <Classroms />
-        </LayoutWithNavbar>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/teachers",
-    element: (
-      <ProtectedRoute allowedRoles={["admin"]}>
-        <LayoutWithNavbar>
-          <Teachers />
-        </LayoutWithNavbar>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/profile",
-    element: (
-      <ProtectedRoute allowedRoles={["admin" , "user"]}>
-        <LayoutWithNavbar>
-          <Profile id={getTokenPayload()?.id} />
-        </LayoutWithNavbar>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/reservations",
-    element: (
-      <ProtectedRoute allowedRoles={["admin" , "user"]}>
-        <LayoutWithNavbar>
-          <MyReservations />
-        </LayoutWithNavbar>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/history",
-    element: (
-      <ProtectedRoute allowedRoles={["admin" , "user"]}>
-        <LayoutWithNavbar>
-          <History />
-        </LayoutWithNavbar>
-      </ProtectedRoute>
-    ),
+    element: <Home />,
   },
   {
     path: "/login",
     element: <Login />,
   },
+  {
+    path: "/classrooms",
+    element: (
+      <DashboardPage allowedRoles={["admin", "user"]}>
+        <Classroms />
+      </DashboardPage>
+    ),
+  },
+  {
+    path: "/teachers",
+    element: (
+      <DashboardPage allowedRoles={["admin"]}>
+        <Teachers />
+      </DashboardPage>
+    ),
+  },
+  {
+    path: "/profile",
+    element: (
+      <DashboardPage allowedRoles={["admin", "user"]}>
+        <Profile />
+      </DashboardPage>
+    ),
+  },
+  {
+    path: "/users/:id",
+    element: (
+      <DashboardPage allowedRoles={["admin"]}>
+        <Profile />
+      </DashboardPage>
+    ),
+  },
+  {
+    path: "/reservations",
+    element: (
+      <DashboardPage allowedRoles={["admin", "user"]}>
+        <Reservations />
+      </DashboardPage>
+    ),
+  },
+{
+  path: "/history",
+  element: (
+    <DashboardPage allowedRoles={["admin"]}>
+      <History />
+    </DashboardPage>
+  ),
+},
+  {
+    path: "*",
+    element: <NotFound />,
+  },
 ]);
-export default function App() {
+
+const App = () => {
+  const { toasts, addToast, removeToast } = useToast();
+
+  // Register before page effects start fetching data.
+  // The returned function removes the interceptor during cleanup.
+  useLayoutEffect(() => {
+    return setupInterceptors(addToast);
+  }, [addToast]);
+
   return (
-    <main
-      className="App font-primary bg-button/5 min-h-screen 
-    text-heading"
-    >
+    <div className="App min-h-dvh bg-background font-primary text-heading">
       <RouterProvider router={router} />
-    </main>
+
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={removeToast}
+      />
+    </div>
   );
-}
+};
+
+export default App;
