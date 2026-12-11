@@ -58,8 +58,7 @@ class Reservation(db.Model):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="confirmed", nullable=False)  # "confirmed" | "cancelled"
     day: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-
+    created_at : Mapped[datetime] = mapped_column(DateTime , default=utc_now())
     lab: Mapped["Lab"] = relationship(back_populates="reservations")
     teacher: Mapped["User"] = relationship(back_populates="reservations")
 
@@ -67,3 +66,4 @@ class Reservation(db.Model):
         Index("ix_reservations_lab_window_status", "lab_id", "starts_at", "ends_at", "status"),
         Index("ix_reservations_teacher_starts", "teacher_id", "starts_at"),
     )
+    

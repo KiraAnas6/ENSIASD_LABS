@@ -18,6 +18,7 @@ import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Classroms from "./pages/Classroms";
 import Teachers from "./pages/Teachers";
+import History from "./pages/History";
 // PAGES :
 import Home from "./pages/index";
 import Login from "./pages/Login";
@@ -32,6 +33,7 @@ const LayoutWithNavbar = ({ children }) => {
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import Profile from "./pages/Profile";
 import { getTokenPayload } from "./helpers/tokenService";
+import MyReservations from "./pages/Reservations";
 
 const router = createBrowserRouter([
   {
@@ -68,6 +70,26 @@ const router = createBrowserRouter([
       <ProtectedRoute allowedRoles={["admin" , "user"]}>
         <LayoutWithNavbar>
           <Profile id={getTokenPayload()?.id} />
+        </LayoutWithNavbar>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: "/reservations",
+    element: (
+      <ProtectedRoute allowedRoles={["admin" , "user"]}>
+        <LayoutWithNavbar>
+          <MyReservations />
+        </LayoutWithNavbar>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: "/history",
+    element: (
+      <ProtectedRoute allowedRoles={["admin" , "user"]}>
+        <LayoutWithNavbar>
+          <History />
         </LayoutWithNavbar>
       </ProtectedRoute>
     ),

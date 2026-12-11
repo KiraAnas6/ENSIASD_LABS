@@ -46,25 +46,198 @@ def login():
     }), 200
 
 
-""" 
-Compute room status over the default upcoming 2-hour window 
-(or validated interval); include overlapping 
-confirmed reservations and paginate (limit ≤ 12).
-"""
-""" @api_bp.get("/classrooms/availability")
-@role_required(["admin" , "user"])
-def classrooms():
-    time , day 
-    classrooms = db.session.scalar(
+from datetime import datetime, timedelta, timezone
+from flask import jsonify, request
+from flask_jwt_extended import jwt_required
+from sqlalchemy import and_, select
+
+from models import Lab, Reservation, User, db
+
+
+def _parse_iso_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+@api_bp.get("/labs/availability")
+@jwt_required()
+def get_labs_availability():
+    now = datetime.now(timezone.utc)
+    start_dt = _parse_iso_dt(request.args.get("start_time")) or now
+    end_dt = _parse_iso_dt(request.args.get("end_time")) or (start_dt + timedelta(hours=2))
+    search = (request.args.get("search") or "").strip().lower()
+
+    if end_dt <= start_dt:
+        return jsonify({"error": "end_time must be after start_time"}), 400
+
+    labs = db.session.scalars(
+        select(Lab)
+        .where(Lab.deleted.is_(False), Lab.active.is_(True))
+        .order_by(Lab.name.asc())
+    ).all()
+
+    if search:
+        labs = [lab for lab in labs if search in (lab.name or "").lower()]
+
+    overlapping = db.session.execute(
+        select(Reservation, User)
+        .join(User, User.id == Reservation.teacher_id)
+        .where(
+            and_(
+                Reservation.status == "confirmed",
+                Reservation.starts_at < end_dt,
+                Reservation.ends_at > start_dt,
+            )
+        )
+    ).all()
+
+    conflict_by_lab = {}
+    for res, teacher in overlapping:
+        if res.lab_id not in conflict_by_lab:
+            conflict_by_lab[res.lab_id] = (res, teacher)
+
+    payload = []
+    for lab in labs:
+        conflict = conflict_by_lab.get(lab.id)
+        is_available = conflict is None
+        reserved_by = conflict[1].name if conflict else None
+        reserved_until = conflict[0].ends_at.isoformat() if conflict else None
+
+        payload.append({
+            "id": lab.id,
+            "name": lab.name,
+            "active": lab.active,
+            "is_available": is_available,
+            "reserved_by": reserved_by,
+            "reserved_until": reserved_until,
+        })
+
+    return jsonify({"labs": payload}), 200
+
+@api_bp.post("/reservations")
+@role_required("user")
+def create_reservation():
+    raw_id = get_jwt_identity()
+    try:
+        teacher_id = int(raw_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid token identity"}), 401
+
+    claims = get_jwt()
+
+    # parsing data from the request
+    data = request.get_json(silent=True) or {}
+    lab_id = data.get("lab_id")
+    starts_at = _parse_iso_dt(data.get("starts_at"))
+    ends_at = _parse_iso_dt(data.get("ends_at"))
+
+    if not lab_id or not starts_at or not ends_at or ends_at <= starts_at:
+        return jsonify({"error": "lab_id, starts_at, and ends_at are required"}), 400
+
+    now = datetime.now(timezone.utc)
+    max_advance = now + timedelta(days=30)
+
+    if starts_at < now - timedelta(minutes=1):
+        return jsonify({"error": "Cannot reserve in the past"}), 400
+
+    if starts_at > max_advance:
+        return jsonify({"error": "Reservations cannot be made more than 1 month (30 days) ahead"}), 400
+
+    if (ends_at - starts_at) > timedelta(hours=4):
+        return jsonify({"error": "Reservation duration cannot exceed 4 hours"}), 400
+
+    lab = db.session.scalar(
+        select(Lab).where(Lab.id == lab_id, Lab.deleted.is_(False), Lab.active.is_(True))
+    )
+    if not lab:
+        return jsonify({"error": "Lab not found or inactive"}), 404
+
+    overlap = db.session.scalar(
         select(Reservation).where(
-            Reservation.starts_at = time
-            Reservation.day = time
+            and_(
+                Reservation.lab_id == lab_id,
+                Reservation.status == "confirmed",
+                Reservation.starts_at < ends_at,
+                Reservation.ends_at > starts_at,
+            )
         )
     )
-    return  """
+    if overlap:
+        return jsonify({"error": "Lab is already reserved during this time window"}), 409
+
+    day_start = starts_at.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    reservation = Reservation(
+        lab_id=lab_id,
+        teacher_id=teacher_id,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        status="confirmed",
+        day=day_start,
+    )
+    db.session.add(reservation)
+    db.session.commit()
+
+    return jsonify({
+        "success": "Lab reserved successfully",
+        "reservation": {
+            "id": reservation.id,
+            "lab_id": reservation.lab_id,
+            "teacher_id": reservation.teacher_id,
+            "starts_at": reservation.starts_at.isoformat(),
+            "ends_at": reservation.ends_at.isoformat(),
+            "status": reservation.status,
+            "day": reservation.day.isoformat(),
+        },
+    }), 201
+    
+@api_bp.get("/reservations/me")
+@jwt_required()
+def get_my_upcoming_reservations():
+    raw_id = get_jwt_identity()
+    try:
+        teacher_id = int(raw_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid token identity"}), 401
+
+    now = datetime.now(timezone.utc)
+
+    rows = db.session.execute(
+        select(Reservation, Lab)
+        .join(Lab, Lab.id == Reservation.lab_id)
+        .where(
+            and_(
+                Reservation.teacher_id == teacher_id,
+                Reservation.status == "confirmed",
+                Reservation.ends_at >= now,
+            )
+        )
+        .order_by(Reservation.starts_at.asc())
+    ).all()
+
+    return jsonify({
+        "reservations": [
+            {
+                "id": res.id,
+                "lab_id": res.lab_id,
+                "lab_name": lab.name,
+                "starts_at": res.starts_at.isoformat(),
+                "ends_at": res.ends_at.isoformat(),
+                "status": res.status,
+            }
+            for res, lab in rows
+        ]
+    }), 200
     
 @api_bp.post("/classrooms")
-@role_required("admin" , "user")
+@role_required("admin")
 def create_class():
     data = request.get_json(silent=True) or {}
     prefix = (data.get("prefix") or "").strip().lower()
