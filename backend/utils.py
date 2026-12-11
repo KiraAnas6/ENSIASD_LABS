@@ -1,5 +1,6 @@
 from datetime import datetime, time, timezone
 from functools import wraps
+from zoneinfo import ZoneInfo
 from flask import current_app, jsonify, request
 from flask_jwt_extended import get_jwt , get_jwt_identity , jwt_required
 from sqlalchemy import select
@@ -79,7 +80,7 @@ def create_user(db, name: str, password: str, email: str = None, role: str = "us
         raise ValueError("User already exists")
     db.session.refresh(new_user)
     return new_user
-      
+
 def create_classroom(db, prefix : str , number : str) -> None:
     # consturct the name
     modified = prefix
@@ -87,10 +88,10 @@ def create_classroom(db, prefix : str , number : str) -> None:
         modified = "#" + prefix
     name = modified + number
     new_class = Lab(name=name)
-    
+
     db.session.add(new_class)
     db.session.commit()
-    db.session.refresh(new_class)   
+    db.session.refresh(new_class)
 
 def day_bounds_utc(day_str: str | None) -> tuple[datetime | None, datetime | None]:
     if not day_str:
@@ -99,3 +100,22 @@ def day_bounds_utc(day_str: str | None) -> tuple[datetime | None, datetime | Non
     start = datetime.combine(parsed_date, time.min, tzinfo=timezone.utc)
     end = datetime.combine(parsed_date, time.max, tzinfo=timezone.utc)
     return start, end
+
+def is_within_school_hours(starts_at: datetime, ends_at: datetime) -> bool:
+    campus_timezone = ZoneInfo("Africa/Casablanca")
+    local_start = starts_at.astimezone(campus_timezone)
+    local_end = ends_at.astimezone(campus_timezone)
+
+    opening_time = time(current_app.config["SCHOOL_START_HOUR"])
+    closing_time = time(current_app.config["SCHOOL_END_HOUR"])
+
+    return (
+        local_start.date() == local_end.date()
+        and local_start.time() >= opening_time
+        and local_end.time() <= closing_time
+    )
+
+def is_school_holiday(starts_at: datetime) -> bool:
+    campus_timezone = ZoneInfo("Africa/Casablanca")
+    local_date = starts_at.astimezone(campus_timezone).date()
+    return local_date.isoformat() in current_app.config["SCHOOL_HOLIDAYS"]

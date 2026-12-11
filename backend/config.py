@@ -22,6 +22,11 @@ class Config:
 
     SCHOOL_START_HOUR = _int_env("SCHOOL_START_HOUR", 8)
     SCHOOL_END_HOUR = _int_env("SCHOOL_END_HOUR", 20)
+    SCHOOL_HOLIDAYS = {
+        date_text.strip()
+        for date_text in os.getenv("SCHOOL_HOLIDAYS", "").split(",")
+        if date_text.strip()
+    }
     MIN_RESERVATION_MINUTES = _int_env("MIN_RESERVATION_MINUTES", 30)
     MAX_RESERVATION_MINUTES = _int_env("MAX_RESERVATION_MINUTES", 240)
 

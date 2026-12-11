@@ -4,7 +4,7 @@ from sqlalchemy import select , or_ , func
 from werkzeug.security import check_password_hash
 from utils import *
 from models import *
-from utils import role_required
+from utils import is_school_holiday, is_within_school_hours, role_required
 
 api_bp = Blueprint("api", __name__)
 
@@ -153,6 +153,12 @@ def create_reservation():
     if (ends_at - starts_at) > timedelta(hours=4):
         return jsonify({"error": "Reservation duration cannot exceed 4 hours"}), 400
 
+    if not is_within_school_hours(starts_at, ends_at):
+        return jsonify({"error": "Reservation must be within school hours"}), 400
+
+    if is_school_holiday(starts_at):
+        return jsonify({"error": "Reservations are not allowed on school holidays"}), 400
+
     lab = db.session.scalar(
         select(Lab).where(Lab.id == lab_id, Lab.deleted.is_(False), Lab.active.is_(True))
     )
@@ -197,7 +203,7 @@ def create_reservation():
             "day": reservation.day.isoformat(),
         },
     }), 201
-    
+
 @api_bp.get("/reservations/me")
 @jwt_required()
 def get_my_upcoming_reservations():
@@ -235,7 +241,7 @@ def get_my_upcoming_reservations():
             for res, lab in rows
         ]
     }), 200
-    
+
 @api_bp.post("/classrooms")
 @role_required("admin")
 def create_class():
@@ -246,8 +252,39 @@ def create_class():
         return jsonify({"error": "Prefix and number are required"}), 400
     number = str(number)
     create_classroom(db , prefix , number)
-    
+
     return jsonify({"success": "Classrom Created Succefully"}), 201
+
+@api_bp.get("/labs/history")
+@role_required("admin")
+def get_lab_history():
+    page, per_page = get_pagination_params()
+
+    total = db.session.scalar(select(func.count()).select_from(Lab))
+    labs = db.session.scalars(
+        select(Lab)
+        .order_by(Lab.created_at.desc(), Lab.id.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+    ).all()
+
+    return jsonify({
+        "history": [
+            {
+                "id": lab.id,
+                "name": lab.name,
+                "operation": "created",
+                "created_at": lab.created_at.isoformat(),
+            }
+            for lab in labs
+        ],
+        "pagination": {
+            "page": page,
+            "per_page": per_page,
+            "total": total,
+            "pages": (total + per_page - 1) // per_page,
+        },
+    }), 200
 
 @api_bp.post("/teachers")
 @role_required("admin")
@@ -256,13 +293,13 @@ def create_teacher():
     name = (data.get("name") or "").strip().lower()
     email = data.get("email") or ""
     password = data.get("password") or ""
-    # TODO : verify password best practices 
-    
+    # TODO : verify password best practices
+
     if not name or not email or not password:
         return jsonify({"error": "All the fields are required"}), 400
-    
+
     create_user(db, name=name, password=password, email=email)
-    
+
     return jsonify({"success": "Teacher Accont Created Succefully"}), 201
 
 @api_bp.route("/users/<int:user_id>", methods=["PATCH", "PUT"])
@@ -362,7 +399,7 @@ def update_user(user_id: int):
             "deleted": user.deleted,
         },
     }), 200
-    
+
 @api_bp.get("/teachers")
 @role_required("admin")
 def get_all_teachers():
