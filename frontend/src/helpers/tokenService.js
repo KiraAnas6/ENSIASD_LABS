@@ -8,6 +8,7 @@ function getTokenPayload() {
   const payload = token.split(".")[1];
   return JSON.parse(atob(payload));
 }
+// JSON.parse(atob(localStorage.token.split(".")[1]))
 function clearToken() {
   localStorage.removeItem("token");
 }

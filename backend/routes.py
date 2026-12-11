@@ -1,9 +1,9 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import create_access_token
-from sqlalchemy import select
+from sqlalchemy import select , or_ , func
 from werkzeug.security import check_password_hash
-
-from models import User, db
+from utils import *
+from models import *
 from utils import role_required
 
 api_bp = Blueprint("api", __name__)
@@ -34,27 +34,382 @@ def login():
     if not user or not check_password_hash(user.password_hash, password):
         return jsonify({"error": "Invalid credentials or inactive account"}), 401
 
-    access_token = create_access_token(identity=str(user.id))
+    access_token = create_access_token(identity=str(user.id) , additional_claims={
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+        })
 
     return jsonify({
-        "access_token": access_token,
+        "token": access_token
+    }), 200
+
+
+from datetime import datetime, timedelta, timezone
+from flask import jsonify, request
+from flask_jwt_extended import jwt_required
+from sqlalchemy import and_, select
+
+from models import Lab, Reservation, User, db
+
+
+def _parse_iso_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+@api_bp.get("/labs/availability")
+@jwt_required()
+def get_labs_availability():
+    now = datetime.now(timezone.utc)
+    start_dt = _parse_iso_dt(request.args.get("start_time")) or now
+    end_dt = _parse_iso_dt(request.args.get("end_time")) or (start_dt + timedelta(hours=2))
+    search = (request.args.get("search") or "").strip().lower()
+
+    if end_dt <= start_dt:
+        return jsonify({"error": "end_time must be after start_time"}), 400
+
+    labs = db.session.scalars(
+        select(Lab)
+        .where(Lab.deleted.is_(False), Lab.active.is_(True))
+        .order_by(Lab.name.asc())
+    ).all()
+
+    if search:
+        labs = [lab for lab in labs if search in (lab.name or "").lower()]
+
+    overlapping = db.session.execute(
+        select(Reservation, User)
+        .join(User, User.id == Reservation.teacher_id)
+        .where(
+            and_(
+                Reservation.status == "confirmed",
+                Reservation.starts_at < end_dt,
+                Reservation.ends_at > start_dt,
+            )
+        )
+    ).all()
+
+    conflict_by_lab = {}
+    for res, teacher in overlapping:
+        if res.lab_id not in conflict_by_lab:
+            conflict_by_lab[res.lab_id] = (res, teacher)
+
+    payload = []
+    for lab in labs:
+        conflict = conflict_by_lab.get(lab.id)
+        is_available = conflict is None
+        reserved_by = conflict[1].name if conflict else None
+        reserved_until = conflict[0].ends_at.isoformat() if conflict else None
+
+        payload.append({
+            "id": lab.id,
+            "name": lab.name,
+            "active": lab.active,
+            "is_available": is_available,
+            "reserved_by": reserved_by,
+            "reserved_until": reserved_until,
+        })
+
+    return jsonify({"labs": payload}), 200
+
+@api_bp.post("/reservations")
+@role_required("user")
+def create_reservation():
+    raw_id = get_jwt_identity()
+    try:
+        teacher_id = int(raw_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid token identity"}), 401
+
+    claims = get_jwt()
+
+    # parsing data from the request
+    data = request.get_json(silent=True) or {}
+    lab_id = data.get("lab_id")
+    starts_at = _parse_iso_dt(data.get("starts_at"))
+    ends_at = _parse_iso_dt(data.get("ends_at"))
+
+    if not lab_id or not starts_at or not ends_at or ends_at <= starts_at:
+        return jsonify({"error": "lab_id, starts_at, and ends_at are required"}), 400
+
+    now = datetime.now(timezone.utc)
+    max_advance = now + timedelta(days=30)
+
+    if starts_at < now - timedelta(minutes=1):
+        return jsonify({"error": "Cannot reserve in the past"}), 400
+
+    if starts_at > max_advance:
+        return jsonify({"error": "Reservations cannot be made more than 1 month (30 days) ahead"}), 400
+
+    if (ends_at - starts_at) > timedelta(hours=4):
+        return jsonify({"error": "Reservation duration cannot exceed 4 hours"}), 400
+
+    lab = db.session.scalar(
+        select(Lab).where(Lab.id == lab_id, Lab.deleted.is_(False), Lab.active.is_(True))
+    )
+    if not lab:
+        return jsonify({"error": "Lab not found or inactive"}), 404
+
+    overlap = db.session.scalar(
+        select(Reservation).where(
+            and_(
+                Reservation.lab_id == lab_id,
+                Reservation.status == "confirmed",
+                Reservation.starts_at < ends_at,
+                Reservation.ends_at > starts_at,
+            )
+        )
+    )
+    if overlap:
+        return jsonify({"error": "Lab is already reserved during this time window"}), 409
+
+    day_start = starts_at.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    reservation = Reservation(
+        lab_id=lab_id,
+        teacher_id=teacher_id,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        status="confirmed",
+        day=day_start,
+    )
+    db.session.add(reservation)
+    db.session.commit()
+
+    return jsonify({
+        "success": "Lab reserved successfully",
+        "reservation": {
+            "id": reservation.id,
+            "lab_id": reservation.lab_id,
+            "teacher_id": reservation.teacher_id,
+            "starts_at": reservation.starts_at.isoformat(),
+            "ends_at": reservation.ends_at.isoformat(),
+            "status": reservation.status,
+            "day": reservation.day.isoformat(),
+        },
+    }), 201
+    
+@api_bp.get("/reservations/me")
+@jwt_required()
+def get_my_upcoming_reservations():
+    raw_id = get_jwt_identity()
+    try:
+        teacher_id = int(raw_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid token identity"}), 401
+
+    now = datetime.now(timezone.utc)
+
+    rows = db.session.execute(
+        select(Reservation, Lab)
+        .join(Lab, Lab.id == Reservation.lab_id)
+        .where(
+            and_(
+                Reservation.teacher_id == teacher_id,
+                Reservation.status == "confirmed",
+                Reservation.ends_at >= now,
+            )
+        )
+        .order_by(Reservation.starts_at.asc())
+    ).all()
+
+    return jsonify({
+        "reservations": [
+            {
+                "id": res.id,
+                "lab_id": res.lab_id,
+                "lab_name": lab.name,
+                "starts_at": res.starts_at.isoformat(),
+                "ends_at": res.ends_at.isoformat(),
+                "status": res.status,
+            }
+            for res, lab in rows
+        ]
+    }), 200
+    
+@api_bp.post("/classrooms")
+@role_required("admin")
+def create_class():
+    data = request.get_json(silent=True) or {}
+    prefix = (data.get("prefix") or "").strip().lower()
+    number = data.get("number") or ""
+    if not prefix or not number:
+        return jsonify({"error": "Prefix and number are required"}), 400
+    number = str(number)
+    create_classroom(db , prefix , number)
+    
+    return jsonify({"success": "Classrom Created Succefully"}), 201
+
+@api_bp.post("/teachers")
+@role_required("admin")
+def create_teacher():
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip().lower()
+    email = data.get("email") or ""
+    password = data.get("password") or ""
+    # TODO : verify password best practices 
+    
+    if not name or not email or not password:
+        return jsonify({"error": "All the fields are required"}), 400
+    
+    create_user(db, name=name, password=password, email=email)
+    
+    return jsonify({"success": "Teacher Accont Created Succefully"}), 201
+
+@api_bp.route("/users/<int:user_id>", methods=["PATCH", "PUT"])
+@jwt_required()
+def update_user(user_id: int):
+    raw_id = get_jwt_identity()
+    try:
+        current_user_id = int(raw_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid token identity"}), 401
+
+    claims = get_jwt()
+    current_role = claims.get("role")
+
+    is_self = current_user_id == user_id
+    is_admin = current_role == "admin"
+
+    if not is_self and not is_admin:
+        return jsonify({"error": "Forbidden"}), 403
+
+    user = db.session.scalar(
+        select(User).where(User.id == user_id, User.deleted.is_(False))
+    )
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    if not data:
+        return jsonify({"error": "No update fields provided"}), 400
+
+    # Fields restricted by permission
+    self_fields = {"name", "email", "password"}
+    admin_fields = {"active", "deleted"}
+
+    allowed_fields = set()
+    if is_self:
+        allowed_fields |= self_fields
+    if is_admin:
+        allowed_fields |= admin_fields
+
+    unauthorized_fields = set(data.keys()) - allowed_fields
+    if unauthorized_fields:
+        return jsonify({
+            "error": f"You are not allowed to modify: {', '.join(sorted(unauthorized_fields))}"
+        }), 403
+
+    # Self updates: name, email, password
+    if is_self:
+        if "name" in data:
+            name = str(data["name"]).strip().lower()
+            if not name:
+                return jsonify({"error": "Name cannot be empty"}), 400
+            user.name = name
+
+        if "email" in data:
+            email = str(data["email"]).strip().lower()
+            if not email:
+                return jsonify({"error": "Email cannot be empty"}), 400
+            existing = db.session.scalar(
+                select(User).where(User.email == email, User.id != user_id)
+            )
+            if existing:
+                return jsonify({"error": "Email already in use"}), 409
+            user.email = email
+
+        if "password" in data:
+            password = str(data["password"])
+            if not password:
+                return jsonify({"error": "Password cannot be empty"}), 400
+            # Replace with your User.set_password(password) if your model defines one
+            user.password = generate_password_hash(password)
+
+    # Admin updates: active (deactivate/reactivate) and deleted (soft delete)
+    if is_admin:
+        if "active" in data:
+            if not isinstance(data["active"], bool):
+                return jsonify({"error": "'active' must be a boolean"}), 400
+            user.active = data["active"]
+
+        if "deleted" in data:
+            if not isinstance(data["deleted"], bool):
+                return jsonify({"error": "'deleted' must be a boolean"}), 400
+            user.deleted = data["deleted"]
+            if data["deleted"]:
+                user.active = False
+
+    db.session.commit()
+
+    return jsonify({
+        "success": "User updated successfully",
         "user": {
             "id": user.id,
             "name": user.name,
             "email": user.email,
             "role": user.role,
+            "active": user.active,
+            "deleted": user.deleted,
         },
     }), 200
+    
+@api_bp.get("/teachers")
+@role_required("admin")
+def get_all_teachers():
+    page, per_page = get_pagination_params()
+    search = (request.args.get("search") or "").strip()
 
+    filters = [
+        User.role == "user",
+        User.deleted.is_(False),
+    ]
 
-@api_bp.get("/me")
-@role_required()
-def me(current_user: User):
+    if search:
+        pattern = f"%{search}%"
+        filters.append(
+            or_(
+                User.name.ilike(pattern),
+                User.email.ilike(pattern),
+            )
+        )
+
+    total = db.session.scalar(
+        select(func.count()).select_from(User).where(*filters)
+    ) or 0
+
+    teachers = db.session.scalars(
+        select(User)
+        .where(*filters)
+        .order_by(User.id.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+    ).all()
+
     return jsonify({
-        "id": current_user.id,
-        "name": current_user.name,
-        "email": current_user.email,
-        "phone": current_user.phone,
-        "role": current_user.role,
-        "active": current_user.active,
+        "teachers": [
+            {
+                "id": teacher.id,
+                "name": teacher.name,
+                "email": teacher.email,
+                "role": teacher.role,
+                "active": teacher.active,
+            }
+            for teacher in teachers
+        ],
+        "pagination": {
+            "page": page,
+            "per_page": per_page,
+            "total": total,
+            "pages": (total + per_page - 1) // per_page if per_page else 0,
+        },
     }), 200

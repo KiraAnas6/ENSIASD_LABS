@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 import Foridden from "./Forbidden"
-import { getToken, useRole } from "../hooks/useRole";
+import { getToken , getTokenPayload } from "../helpers/tokenService.js";
 const ProtectedRoute = ({ allowedRoles, children }) => {
   const navigate = useNavigate();
   const token = getToken();
@@ -15,7 +15,8 @@ const ProtectedRoute = ({ allowedRoles, children }) => {
     return null; // Don't run any more code!
   }
   // 3. Role Check
-  if (!allowedRoles.includes(useRole())) {
+  console.log(getTokenPayload().role)
+  if (!allowedRoles.includes(getTokenPayload()?.role)) {
     return <Foridden />;
   }
 

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { FaChevronLeft, FaRightFromBracket } from "react-icons/fa6";
 import { useNavigate, useLocation } from "react-router-dom";
-import { clearToken, getTokenPayload } from "../tokenService";
+import { clearToken, getTokenPayload } from "../helpers/tokenService.js";
 import {
+  APP_NAME,
   ICON_SITE,
   navigationConfig,
   ROLE_LABELS,
@@ -26,24 +27,25 @@ const NavBar = () => {
       className={`
         print:hidden
         min-h-screen sticky top-0
-        bg-white border-r border-heading/10
+        bg-white text-heading border-r border-heading/10
         flex flex-col
         transition-all duration-300 ease-in-out
-        ${collapsed ? "w-[7%]" : "w-[25%]"}
+        relative
+        ${collapsed ? "w-[7%]" : "w-[22%]"}
       `}
     >
       <button
         onClick={() => setCollapsed(!collapsed)}
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         className={`
-          absolute top-[26px] z-20
+          absolute top-1/2 -translate-y-1/2 z-20
           w-[42px] aspect-square
-          bg-white border border-heading/15 rounded-full
+          bg-button border border-heading/15 rounded-full
           flex items-center justify-center
-          text-[9px] text-text cursor-pointer
+          text-[14px] text-button-txt cursor-pointer
           hover:bg-button hover:text-button-txt hover:border-button
-          transition-all duration-200
-          ${collapsed ? "-right-[11px] rotate-180" : "right-[12px]"}
+          transition-all duration-200 shadow-md -right-[21px]
+          ${collapsed ? "rotate-180" : ""}
         `}
       >
         <FaChevronLeft />
@@ -55,22 +57,24 @@ const NavBar = () => {
           ${collapsed ? "justify-center px-0" : "justify-start px-[18px]"}
         `}
       >
-        <div className="navbar-logo-mark p-2 rounded-sm bg-text flex items-center justify-center flex-shrink-0">
+        {/*         <div className="navbar-logo-mark p-2 
+        rounded-sm bg-button flex items-center justify-center flex-shrink-0">
           <img src={ICON_SITE} width={46} alt="logo" />
-        </div>
-        <span
+        </div> */}
+        <h3
           className={`
-            font-semibold text-heading whitespace-nowrap tracking-[-0.2px]
-            transition-all duration-300
+            font-light whitespace-nowrap tracking-[-0.2px]
+            transition-all duration-300 mx-auto bg-button text-button-txt
+            w-full text-center py-2 rounded-lg 
             ${collapsed ? "opacity-0 w-0 overflow-hidden" : "opacity-100"}
           `}
         >
-          ENSIASD Classroom <br /> Reservation
-        </span>
+          {APP_NAME}
+        </h3>
       </div>
 
       <div className="flex-1 overflow-y-auto overflow-x-hidden px-[10px] pt-[2px] pb-[10px]">
-        <ul className="flex flex-col gap-[2px]">
+        <ul className="flex flex-col gap-[2px] mt-12">
           {links.map((link, i) => {
             const Icon = link.icon;
             const isActive = location.pathname === link.destination;
@@ -81,22 +85,22 @@ const NavBar = () => {
                   onClick={() => navigate(link.destination)}
                   className={`
                     navbar-nav-btn
-                    w-full flex items-center gap-[11px]
-                    px-[10px] py-[9px] rounded-[10px]
-                    text-lg font-medium cursor-pointer
-                    transition-all duration-200
+                    w-[70%] flex items-center gap-[11px] mb-4
+                    p-2 rounded-[10px]
+                    text-md font-medium cursor-pointer
+                    transition-all duration-200 text-[13px]
                     ${collapsed ? "justify-center" : "justify-start"}
                     ${
                       isActive
-                        ? "navbar-active bg-button text-button-txt"
-                        : "text-text hover:bg-background hover:text-heading hover:translate-x-px"
+                        ? "navbar-active bg-button/90 text-button-txt"
+                        : "hover:bg-background hover:text-heading hover:translate-x-px"
                     }
                   `}
                 >
                   <Icon
                     className={`
-                      text-[15px] flex-shrink-0 transition-colors duration-150
-                      ${isActive ? "text-button-txt" : "text-text/70 group-hover:text-heading"}
+                      flex-shrink-0 transition-colors duration-150
+                      ${isActive ? "text-button-txt" : " group-hover:text-heading"}
                     `}
                   />
 
