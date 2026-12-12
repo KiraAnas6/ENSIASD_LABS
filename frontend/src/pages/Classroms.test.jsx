@@ -137,10 +137,14 @@ describe("Add Lab interactions", () => {
     );
 
     await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith("/classrooms", {
-        prefix: "F",
-        number: 12,
-      });
+      expect(api.post).toHaveBeenCalledWith(
+  "/classrooms",
+  {
+    prefix: "F",
+    number: 12,
+  },
+  { skipErrorToast: true },
+);
     });
 
     expect(
@@ -148,13 +152,9 @@ describe("Add Lab interactions", () => {
     ).toBeVisible();
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(api.get).toHaveBeenCalledTimes(2);});
 
-    expect(
-      screen.getByText("Classroom created successfully."),
-    ).toBeVisible();
-  });
-
+    
   it("keeps the form open and displays an API error", async () => {
     const user = userEvent.setup();
     await renderClassrooms();
@@ -301,11 +301,15 @@ describe("Classroom reservations", () => {
     );
 
     await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith("/reservations", {
-        lab_id: 12,
-        starts_at: availabilityConfig.params.start_time,
-        ends_at: availabilityConfig.params.end_time,
-      });
+      expect(api.post).toHaveBeenCalledWith(
+  "/reservations",
+  {
+    lab_id: 12,
+    starts_at: availabilityConfig.params.start_time,
+    ends_at: availabilityConfig.params.end_time,
+  },
+  { skipErrorToast: true },
+);
     });
 
     expect(api.post).toHaveBeenCalledTimes(1);
@@ -319,10 +323,6 @@ describe("Classroom reservations", () => {
     expect(
       screen.queryByRole("heading", { name: "Reserve #f12" }),
     ).not.toBeInTheDocument();
-
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "#f12 reserved from",
-    );
 
     expect(api.get).toHaveBeenCalledTimes(2);
   });

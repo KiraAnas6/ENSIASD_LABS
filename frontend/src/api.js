@@ -108,9 +108,17 @@ export const setupInterceptors = (addToast) => {
       }
 
       // Optional flag for requests that manage their own notifications.
-      if (error.config?.skipToast) {
+      const isAuthError = status === 401 || status === 403;
+
+      // skipToast suppresses all notifications.
+      // skipErrorToast suppresses ordinary error notifications only.
+      const suppressErrorToast =
+        error.config?.skipToast ||
+         (error.config?.skipErrorToast && !isAuthError);
+
+      if (suppressErrorToast) {
         return Promise.reject(error);
-      }
+}
 
       let title = "Request failed";
       let fallbackMessage = "Something went wrong. Please try again.";
