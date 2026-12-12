@@ -1,5 +1,7 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import create_access_token
+from sqlalchemy import select , or_ , func
+from werkzeug.security import check_password_hash, generate_password_hash
 from sqlalchemy import select , and_ , or_ , func
 from werkzeug.security import check_password_hash
 from utils import *
@@ -185,6 +187,39 @@ def create_reservation():
         },
     }), 201
 
+@api_bp.post("/reservations/cancel")
+@role_required("user")
+def cancel_reservation():
+    teacher_id = int(get_jwt_identity())
+    data = request.get_json(silent=True)
+    lab_id = data.get("lab_id") if isinstance(data, dict) else None
+
+    if type(lab_id) is not int or lab_id <= 0:
+        return jsonify({"error": "A valid lab_id is required"}), 400
+
+    reservations = db.session.scalars(
+        select(Reservation)
+        .where(
+            Reservation.lab_id == lab_id,
+            Reservation.teacher_id == teacher_id,
+            Reservation.status == "confirmed",
+            Reservation.ends_at > datetime.now(timezone.utc),
+        )
+        .limit(2)
+    ).all()
+
+    if not reservations:
+        return jsonify({"error": "No active or upcoming reservation found for this classroom"}), 404
+
+    if len(reservations) > 1:
+        return jsonify({"error": "Multiple reservations match this classroom"}), 409
+
+    reservation = reservations[0]
+    reservation.status = "cancelled"
+    db.session.commit()
+
+    return jsonify({"success": "Reservation cancelled", "reservation_id": reservation.id}), 200
+
 @api_bp.get("/reservations/me")
 @jwt_required()
 def get_my_upcoming_reservations():
@@ -282,6 +317,30 @@ def create_teacher():
     create_user(db, name=name, password=password, email=email)
 
     return jsonify({"success": "Teacher Accont Created Succefully"}), 201
+
+@api_bp.patch("/teachers/<int:teacher_id>/password")
+@role_required("admin")
+def reset_teacher_password(teacher_id: int):
+    data = request.get_json(silent=True)
+    password = data.get("password") if isinstance(data, dict) else None
+
+    if not isinstance(password, str) or not password.strip():
+        return jsonify({"error": "A new password is required"}), 400
+
+    teacher = db.session.scalar(
+        select(User).where(
+            User.id == teacher_id,
+            User.role == "user",
+            User.deleted.is_(False),
+        )
+    )
+    if teacher is None:
+        return jsonify({"error": "Teacher not found"}), 404
+
+    teacher.password_hash = generate_password_hash(password)
+    db.session.commit()
+
+    return jsonify({"success": "Teacher password reset successfully"}), 200
 
 @api_bp.route("/users/<int:user_id>", methods=["PATCH", "PUT"])
 @jwt_required()
