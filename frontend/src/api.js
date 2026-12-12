@@ -108,7 +108,7 @@ export const setupInterceptors = (addToast) => {
       }
 
       // Optional flag for requests that manage their own notifications.
-      const isAuthError = status === 401 || status === 403;
+      const isAuthError = ( status === 401 && !isLogin ) || status === 403;
 
       // skipToast suppresses all notifications.
       // skipErrorToast suppresses ordinary error notifications only.
