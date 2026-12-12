@@ -1,26 +1,57 @@
-@import url('https://fonts.googleapis.com/css2?family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 @theme {
   --font-primary: "Google Sans", sans-serif;
-  --color-text: #474747;
-  --color-background: #eee;
-  --color-heading: #040303;
-  --color-text: #475569;
 
-  --color-button: #0075ff;
+  /* Main interface */
+  --color-background: #f5f7fb;
+  --color-surface: #ffffff;
+  --color-heading: #0f172a;
+  --color-text: #64748b;
+  --color-border: #e2e8f0;
+
+  /* Primary actions */
+  --color-button: #2563eb;
+  --color-button-hover: #1d4ed8;
   --color-button-txt: #ffffff;
 
-  /* ROOM STATUS */
-  --color-reserved: #0f766e;
-  --color-out-of-service: #dc2626;
+  /* Room status */
   --color-available: #16a34a;
+  --color-reserved: #d97706;
+  --color-out-of-service: #dc2626;
 
- /* OTHER COLORS */
-  --blue-color: #0075ff;
-  --blue-alt-color: #0d69d5;
-  --orange-color: #f59e0b;
-  --green-color: #22c55e;
-  --red-color: #f44336;
-  --grey-color: #888;
+  /* Existing variables retained for compatibility */
+  --blue-color: #2563eb;
+  --blue-alt-color: #1d4ed8;
+  --orange-color: #d97706;
+  --green-color: #16a34a;
+  --red-color: #dc2626;
+  --grey-color: #64748b;
+}
+
+@layer base {
+  body {
+    margin: 0;
+    min-width: 320px;
+    background-color: var(--color-background);
+    color: var(--color-heading);
+    font-family: var(--font-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled),
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :where(a, button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--color-button);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background-color: #dbeafe;
+    color: #1e3a8a;
+  }
 }

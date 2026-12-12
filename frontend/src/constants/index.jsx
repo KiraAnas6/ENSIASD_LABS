@@ -42,6 +42,7 @@ export const navigationConfig = {
       destination: "/profile",
     },
   ],
+
   user: [
     {
       label: "Classrooms",
@@ -54,25 +55,15 @@ export const navigationConfig = {
       destination: "/reservations",
     },
     {
-      label: "History",
-      icon: LuHistory,
-      destination: "/history",
-    },
-    {
       label: "Profile",
       icon: LuUser,
       destination: "/profile",
-    },
-    {
-      label: "Teachers",
-      icon: LuUsers,
-      destination: "/teachers",
     },
   ],
 };
 
 export const ROLE_LABELS = {
-  admin: "Admin",
+  admin: "Administrator",
   teacher: "Teacher",
 };
 export const APP_NAME = "ENSIASD LABS"
