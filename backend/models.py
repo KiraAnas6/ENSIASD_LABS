@@ -17,7 +17,7 @@ class Lab(db.Model):
     name: Mapped[str] = mapped_column(String(120), nullable=False , unique=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at : Mapped[datetime] = mapped_column(DateTime , default=utc_now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
     reservations: Mapped[list["Reservation"]] = relationship(
         back_populates="lab",
         cascade="all, delete-orphan",
@@ -66,4 +66,4 @@ class Reservation(db.Model):
         Index("ix_reservations_lab_window_status", "lab_id", "starts_at", "ends_at", "status"),
         Index("ix_reservations_teacher_starts", "teacher_id", "starts_at"),
     )
-    
+
