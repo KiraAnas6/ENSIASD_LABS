@@ -27,7 +27,6 @@
 4. **History, Profile & Admin Operations:** Users can filter past/recent reservations (`GET /reservations/history`) and update their own profile (`GET` / `PATCH /profile`). Admins can manage rooms (`POST` / `PATCH` / `DELETE /rooms`) and teacher accounts (`GET` / `POST` / `PATCH` / `DELETE /teachers`, `/teachers/:id/status`), with confirmation modals required for destructive or risky actions.
 
 ---
-
 ## 3. Entities & Data Rules
 
 ### Labs (`labs`)

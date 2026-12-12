@@ -1,30 +1,44 @@
-import { useNavigate } from "react-router-dom";
-import { useEffect } from "react";
-import Foridden from "./Forbidden"
-import { getToken , getTokenPayload } from "../helpers/tokenService.js";
-const ProtectedRoute = ({ allowedRoles, children }) => {
-  const navigate = useNavigate();
+import { Navigate, useLocation } from "react-router-dom";
+
+import Forbidden from "./Forbidden";
+import {
+  getToken,
+  getTokenPayload,
+  isTokenExpired,
+} from "../helpers/tokenService";
+
+const ProtectedRoute = ({ allowedRoles = [], children }) => {
+  const location = useLocation();
+
   const token = getToken();
-  // 1. Check if token exists at all. If not, stop here.
-  if (!token) {
-    // We use useEffect for navigation to avoid "side-effects during render"
+  const payload = getTokenPayload();
 
-    useEffect(() => {
-      navigate("/login");
-    }, [navigate]);
-    return null; // Don't run any more code!
-  }
-  // 3. Role Check
-  console.log(getTokenPayload().role)
-  if (!allowedRoles.includes(getTokenPayload()?.role)) {
-    return <Foridden />;
+  const validSession =
+    Boolean(token) &&
+    Boolean(payload) &&
+    !isTokenExpired(payload);
+
+  // Missing, malformed or expired token.
+  if (!validSession) {
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ from: location.pathname }}
+      />
+    );
   }
 
-  return (
-    <div className="relative">
-      {children}
-    </div>
-  );
+  // Authenticated, but not permitted to access this page.
+  const allowed =
+    Array.isArray(allowedRoles) &&
+    allowedRoles.includes(payload.role);
+
+  if (!allowed) {
+    return <Forbidden />;
+  }
+
+  return children;
 };
 
 export default ProtectedRoute;

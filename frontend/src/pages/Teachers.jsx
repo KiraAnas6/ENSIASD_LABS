@@ -1,204 +1,417 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import {
+  LuUsers,
+  LuPlus,
+  LuSearch,
+  LuX,
+  LuChevronLeft,
+  LuChevronRight,
+} from "react-icons/lu";
+
 import api from "../api";
 import TeacherPopUp from "../components/AddTeacher";
+
+const PAGE_SIZE = 10;
+
+const secondaryButton =
+  "inline-flex items-center justify-center gap-2 rounded-xl " +
+  "border border-border bg-surface px-4 py-2.5 text-sm font-medium " +
+  "text-heading transition-colors hover:bg-background cursor-pointer " +
+  "disabled:cursor-not-allowed disabled:opacity-40";
 
 const Teachers = () => {
   const [teachers, setTeachers] = useState([]);
   const [page, setPage] = useState(1);
-  const [perPage] = useState(10);
-  const [totalPages, setTotalPages] = useState(1);
+  const [totalPages, setTotalPages] = useState(0);
   const [total, setTotal] = useState(0);
 
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [isPopupHidden, setIsPopupHidden] = useState(true);
-  const [loading, setLoading] = useState(false);
+  const [popupHidden, setPopupHidden] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState(null);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [feedback, setFeedback] = useState("");
 
-  // Debounce search input and reset page to 1 when query changes
+  // Wait until typing pauses before searching.
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const timeout = setTimeout(() => {
       setSearchQuery(searchInput.trim());
       setPage(1);
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => clearTimeout(timeout);
   }, [searchInput]);
 
   const fetchTeachers = useCallback(
-    async (targetPage = page, activeSearch = searchQuery) => {
+    async (signal) => {
       setLoading(true);
-      setError("");
+      setLoadError("");
+
       try {
         const params = {
-          page: targetPage,
-          per_page: perPage,
+          page,
+          per_page: PAGE_SIZE,
         };
-        if (activeSearch) {
-          params.search = activeSearch;
-        }
 
-        const res = await api.get("/teachers", { params });
-        setTeachers(res.data?.teachers || []);
-        setPage(res.data?.pagination?.page ?? targetPage);
-        setTotalPages(Math.max(1, res.data?.pagination?.pages ?? 1));
-        setTotal(res.data?.pagination?.total ?? 0);
+        if (searchQuery) params.search = searchQuery;
+
+        const response = await api.get("/teachers", {
+          params,
+          signal,
+        });
+
+        if (signal?.aborted) return;
+
+        setTeachers(response.data?.teachers || []);
+        setTotal(response.data?.pagination?.total ?? 0);
+        setTotalPages(response.data?.pagination?.pages ?? 0);
       } catch (err) {
-        setError(
+        if (signal?.aborted) return;
+
+        setLoadError(
           err.response?.data?.error ||
             err.response?.data?.message ||
-            "Failed to load teachers."
+            "Unable to load teachers. Please try again.",
         );
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) setLoading(false);
       }
     },
-    [page, perPage, searchQuery]
+    [page, searchQuery],
   );
 
   useEffect(() => {
-    fetchTeachers(page, searchQuery);
-  }, [fetchTeachers, page, searchQuery]);
+    const controller = new AbortController();
+
+    fetchTeachers(controller.signal);
+
+    return () => controller.abort();
+  }, [fetchTeachers]);
 
   const handleTeacherCreated = () => {
+    setActionError("");
+    setFeedback("Teacher account created successfully.");
+
     if (page === 1) {
-      fetchTeachers(1, searchQuery);
+      fetchTeachers();
     } else {
       setPage(1);
     }
   };
 
-  const handleClearSearch = () => {
+  const clearSearch = () => {
     setSearchInput("");
     setSearchQuery("");
     setPage(1);
   };
 
   const handleToggleActive = async (teacher) => {
-    const nextActiveState = teacher.active === false ? true : false;
-    setError("");
+    if (actionLoadingId !== null) return;
+
+    const nextActive = teacher.active === false;
+
     setActionLoadingId(teacher.id);
+    setActionError("");
+    setFeedback("");
 
     try {
-      await api.patch(`/users/${teacher.id}`, { active: nextActiveState });
-      setTeachers((prev) =>
-        prev.map((item) =>
-          item.id === teacher.id ? { ...item, active: nextActiveState } : item
-        )
+      await api.patch(`/users/${teacher.id}`, {
+        active: nextActive,
+      });
+
+      setTeachers((previous) =>
+        previous.map((item) =>
+          item.id === teacher.id
+            ? { ...item, active: nextActive }
+            : item,
+        ),
+      );
+
+      setFeedback(
+        `${teacher.name}'s account has been ${
+          nextActive ? "activated" : "deactivated"
+        }.`,
       );
     } catch (err) {
-      setError(
+      setActionError(
         err.response?.data?.error ||
           err.response?.data?.message ||
-          "Failed to update teacher status."
+          "Unable to update this account. Please try again.",
       );
     } finally {
       setActionLoadingId(null);
     }
   };
 
+  const firstResult =
+    teachers.length > 0 ? (page - 1) * PAGE_SIZE + 1 : 0;
+
+  const lastResult =
+    teachers.length > 0
+      ? Math.min((page - 1) * PAGE_SIZE + teachers.length, total)
+      : 0;
+
   return (
-    <div className="p-4 space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto w-full max-w-7xl space-y-6 p-4 md:p-6">
+      {/* Page heading */}
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold">Teachers</h2>
-          <p className="text-sm opacity-75">Total teachers: {total}</p>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-button">
+            Administration
+          </p>
+
+          <h1 className="text-2xl font-bold tracking-tight text-heading md:text-3xl">
+            Teachers
+          </h1>
+
+          <p className="mt-2 text-sm text-text">
+            Manage teacher accounts and access to the reservation system.
+          </p>
         </div>
+
         <button
           type="button"
-          onClick={() => setIsPopupHidden(false)}
-          className="cursor-pointer bg-button/20 py-2 px-4 rounded-md font-medium"
+          onClick={() => setPopupHidden(false)}
+          className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-button px-4 py-3 text-sm font-semibold text-button-txt transition-colors hover:bg-button-hover"
         >
+          <LuPlus aria-hidden="true" className="h-4 w-4" />
           Add Teacher
         </button>
-      </div>
+      </header>
 
-      <TeacherPopUp
-        ishidden={isPopupHidden}
-        onClose={() => setIsPopupHidden(true)}
-        onSuccess={handleTeacherCreated}
-      />
+      {/* Action feedback */}
+      {feedback && (
+        <div
+          role="status"
+          className="rounded-xl border border-available/20 bg-available/10 px-4 py-3 text-sm text-heading"
+        >
+          {feedback}
+        </div>
+      )}
 
-      {/* Search Filter */}
-      <div className="flex items-center gap-2">
-        <input
-          type="search"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Search by name or email..."
-          aria-label="Search teachers"
-          className="w-full max-w-sm border rounded-md px-3 py-2 text-sm"
-        />
-        {searchInput && (
-          <button
-            type="button"
-            onClick={handleClearSearch}
-            className="cursor-pointer border py-2 px-3 rounded-md text-sm"
-          >
-            Clear
-          </button>
-        )}
-      </div>
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-out-of-service/20 bg-out-of-service/10 px-4 py-3 text-sm text-out-of-service"
+        >
+          {actionError}
+        </div>
+      )}
 
-      <section className="space-y-4">
-        {error && <p className="text-sm text-red-600">{error}</p>}
+      {/* Teacher directory */}
+      <section
+        aria-labelledby="teacher-directory-title"
+        className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border p-5">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-button/10 p-3 text-button">
+              <LuUsers aria-hidden="true" className="h-5 w-5" />
+            </div>
+
+            <div>
+              <h2
+                id="teacher-directory-title"
+                className="font-semibold text-heading"
+              >
+                Teacher directory
+              </h2>
+
+              <p
+                className="mt-1 text-xs text-text"
+                aria-live="polite"
+              >
+                {loading
+                  ? "Loading accounts..."
+                  : loadError
+                    ? "Unable to update the directory"
+                    : `${total} ${
+                        searchQuery ? "matching" : "registered"
+                      } ${total === 1 ? "teacher" : "teachers"}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="relative w-full sm:w-80">
+            <LuSearch
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text"
+            />
+
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="Search by name or email..."
+              aria-label="Search teachers"
+              className="w-full rounded-xl border border-border bg-background py-3 pl-10 pr-11 text-sm text-heading"
+            />
+
+            {searchInput && (
+              <button
+                type="button"
+                onClick={clearSearch}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-lg p-2 text-text hover:bg-surface"
+              >
+                <LuX aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
 
         {loading ? (
-          <p className="text-sm opacity-75">Loading teachers...</p>
+          <div
+            role="status"
+            className="px-6 py-16 text-center text-sm text-text"
+          >
+            Loading teachers...
+          </div>
+        ) : loadError ? (
+          <div className="px-6 py-14 text-center">
+            <p role="alert" className="text-sm text-out-of-service">
+              {loadError}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => fetchTeachers()}
+              className={`${secondaryButton} mt-5`}
+            >
+              Try again
+            </button>
+          </div>
         ) : teachers.length === 0 ? (
-          <p className="text-sm opacity-75">
-            {searchQuery
-              ? `No teachers match "${searchQuery}".`
-              : "No teachers found."}
-          </p>
+          <div className="px-6 py-16 text-center">
+            <LuUsers
+              aria-hidden="true"
+              className="mx-auto h-10 w-10 text-text"
+            />
+
+            <h3 className="mt-4 font-semibold text-heading">
+              {searchQuery ? "No matching teachers" : "No teachers found"}
+            </h3>
+
+            <p className="mt-2 text-sm text-text">
+              {searchQuery
+                ? "Try a different name or email address."
+                : "Add a teacher account to get started."}
+            </p>
+
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={clearSearch}
+                className={`${secondaryButton} mt-5`}
+              >
+                Clear search
+              </button>
+            )}
+          </div>
         ) : (
-          <div className="overflow-x-auto border rounded-md">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b text-sm">
-                  <th className="py-2 px-3">Name</th>
-                  <th className="py-2 px-3">Email</th>
-                  <th className="py-2 px-3">Status</th>
-                  <th className="py-2 px-3">Actions</th>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">
+                Teacher accounts, their status and management actions
+              </caption>
+
+              <thead className="border-b border-border bg-background text-xs uppercase tracking-wide text-text">
+                <tr>
+                  <th scope="col" className="px-5 py-4 font-semibold">
+                    Teacher
+                  </th>
+                  <th scope="col" className="px-5 py-4 font-semibold">
+                    Email address
+                  </th>
+                  <th scope="col" className="px-5 py-4 font-semibold">
+                    Status
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-5 py-4 text-right font-semibold"
+                  >
+                    Actions
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+
+              <tbody className="divide-y divide-border">
                 {teachers.map((teacher) => {
-                  const isInactive = teacher.active === false;
-                  const isBusy = actionLoadingId === teacher.id;
+                  const inactive = teacher.active === false;
+                  const busy = actionLoadingId === teacher.id;
 
                   return (
                     <tr
                       key={teacher.id}
-                      className="border-b last:border-b-0 text-sm"
+                      className="transition-colors hover:bg-background/60"
                     >
-                      <td className="py-2 px-3 capitalize">{teacher.name}</td>
-                      <td className="py-2 px-3">{teacher.email}</td>
-                      <td className="py-2 px-3">
-                        {isInactive ? "Inactive" : "Active"}
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <div
+                            aria-hidden="true"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-button/10 font-semibold uppercase text-button"
+                          >
+                            {teacher.name?.trim().charAt(0) || "T"}
+                          </div>
+
+                          <span className="whitespace-nowrap font-semibold capitalize text-heading">
+                            {teacher.name}
+                          </span>
+                        </div>
                       </td>
-                      <td className="py-2 px-3">
-                        <div className="flex items-center gap-2">
+
+                      <td className="px-5 py-4 text-text">
+                        {teacher.email}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <span
+                          className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${
+                            inactive
+                              ? "bg-background text-text"
+                              : "bg-available/10 text-available"
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-1.5 w-1.5 rounded-full bg-current"
+                          />
+                          {inactive ? "Inactive" : "Active"}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <div className="flex items-center justify-end gap-2">
                           <Link
                             to={`/users/${teacher.id}`}
-                            className="border py-1 px-2.5 rounded-md text-xs font-medium"
+                            aria-label={`View ${teacher.name}'s profile`}
+                            className="whitespace-nowrap rounded-lg border border-border px-3 py-2 text-xs font-medium text-heading transition-colors hover:bg-background"
                           >
-                            Check Profile
+                            View profile
                           </Link>
+
                           <button
                             type="button"
-                            disabled={isBusy}
+                            disabled={actionLoadingId !== null}
                             onClick={() => handleToggleActive(teacher)}
-                            className="cursor-pointer border py-1 px-2.5 rounded-md text-xs font-medium disabled:opacity-40"
+                            aria-label={`${
+                              inactive ? "Activate" : "Deactivate"
+                            } ${teacher.name}'s account`}
+                            className={`min-w-24 cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                              inactive
+                                ? "bg-available/10 text-available hover:bg-available/20"
+                                : "bg-out-of-service/10 text-out-of-service hover:bg-out-of-service/20"
+                            }`}
                           >
-                            {isBusy
+                            {busy
                               ? "Updating..."
-                              : isInactive
-                              ? "Activate"
-                              : "Deactivate"}
+                              : inactive
+                                ? "Activate"
+                                : "Deactivate"}
                           </button>
                         </div>
                       </td>
@@ -210,31 +423,54 @@ const Teachers = () => {
           </div>
         )}
 
-        {/* Pagination Controls */}
-        <div className="flex items-center justify-between pt-2">
-          <span className="text-sm opacity-75">
-            Page {page} of {totalPages}
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={loading || page <= 1}
-              onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-              className="cursor-pointer border py-1.5 px-3 rounded-md disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              disabled={loading || page >= totalPages}
-              onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
-              className="cursor-pointer border py-1.5 px-3 rounded-md disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Next
-            </button>
+        {/* Pagination */}
+        {!loadError && (
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border px-5 py-4">
+            <p className="text-xs text-text">
+              {loading
+                ? "Loading results..."
+                : `Showing ${firstResult}–${lastResult} of ${total}`}
+            </p>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={loading || page <= 1}
+                onClick={() => setPage((previous) => previous - 1)}
+                aria-label="Previous page"
+                className={secondaryButton}
+              >
+                <LuChevronLeft aria-hidden="true" className="h-4 w-4" />
+                <span className="hidden sm:inline">Previous</span>
+              </button>
+
+              <span className="text-xs font-medium text-text">
+                {page} / {Math.max(1, totalPages)}
+              </span>
+
+              <button
+                type="button"
+                disabled={loading || page >= totalPages}
+                onClick={() => setPage((previous) => previous + 1)}
+                aria-label="Next page"
+                className={secondaryButton}
+              >
+                <span className="hidden sm:inline">Next</span>
+                <LuChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </section>
+
+      {/* Existing teacher creation form */}
+      {!popupHidden && (
+        <TeacherPopUp
+          ishidden={popupHidden}
+          onClose={() => setPopupHidden(true)}
+          onSuccess={handleTeacherCreated}
+        />
+      )}
     </div>
   );
 };
