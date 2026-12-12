@@ -1,11 +1,12 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import create_access_token
-from sqlalchemy import select , or_ , func
+from sqlalchemy import select , and_ , or_ , func
 from werkzeug.security import check_password_hash
 from utils import *
 from models import *
-from utils import is_school_holiday, is_within_school_hours, role_required
-
+from utils import *
+from datetime import datetime, timedelta, timezone
+from flask_jwt_extended import jwt_required
 api_bp = Blueprint("api", __name__)
 
 
@@ -44,26 +45,6 @@ def login():
     return jsonify({
         "token": access_token
     }), 200
-
-
-from datetime import datetime, timedelta, timezone
-from flask import jsonify, request
-from flask_jwt_extended import jwt_required
-from sqlalchemy import and_, select
-
-from models import Lab, Reservation, User, db
-
-
-def _parse_iso_dt(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
-    except ValueError:
-        return None
 
 
 @api_bp.get("/labs/availability")
