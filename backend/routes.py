@@ -1,11 +1,14 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import create_access_token
 from sqlalchemy import select , or_ , func
+from werkzeug.security import check_password_hash, generate_password_hash
+from sqlalchemy import select , and_ , or_ , func
 from werkzeug.security import check_password_hash
 from utils import *
 from models import *
-from utils import is_school_holiday, is_within_school_hours, role_required
-
+from utils import *
+from datetime import datetime, timedelta, timezone
+from flask_jwt_extended import jwt_required
 api_bp = Blueprint("api", __name__)
 
 
@@ -46,32 +49,12 @@ def login():
     }), 200
 
 
-from datetime import datetime, timedelta, timezone
-from flask import jsonify, request
-from flask_jwt_extended import jwt_required
-from sqlalchemy import and_, select
-
-from models import Lab, Reservation, User, db
-
-
-def _parse_iso_dt(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
-    except ValueError:
-        return None
-
-
 @api_bp.get("/labs/availability")
 @jwt_required()
 def get_labs_availability():
     now = datetime.now(timezone.utc)
-    start_dt = _parse_iso_dt(request.args.get("start_time")) or now
-    end_dt = _parse_iso_dt(request.args.get("end_time")) or (start_dt + timedelta(hours=2))
+    start_dt = parse_iso_dt(request.args.get("start_time")) or now
+    end_dt = parse_iso_dt(request.args.get("end_time")) or (start_dt + timedelta(hours=2))
     search = (request.args.get("search") or "").strip().lower()
 
     if end_dt <= start_dt:
@@ -135,8 +118,8 @@ def create_reservation():
     # parsing data from the request
     data = request.get_json(silent=True) or {}
     lab_id = data.get("lab_id")
-    starts_at = _parse_iso_dt(data.get("starts_at"))
-    ends_at = _parse_iso_dt(data.get("ends_at"))
+    starts_at = parse_iso_dt(data.get("starts_at"))
+    ends_at = parse_iso_dt(data.get("ends_at"))
 
     if not lab_id or not starts_at or not ends_at or ends_at <= starts_at:
         return jsonify({"error": "lab_id, starts_at, and ends_at are required"}), 400
@@ -203,6 +186,39 @@ def create_reservation():
             "day": reservation.day.isoformat(),
         },
     }), 201
+
+@api_bp.post("/reservations/cancel")
+@role_required("user")
+def cancel_reservation():
+    teacher_id = int(get_jwt_identity())
+    data = request.get_json(silent=True)
+    lab_id = data.get("lab_id") if isinstance(data, dict) else None
+
+    if type(lab_id) is not int or lab_id <= 0:
+        return jsonify({"error": "A valid lab_id is required"}), 400
+
+    reservations = db.session.scalars(
+        select(Reservation)
+        .where(
+            Reservation.lab_id == lab_id,
+            Reservation.teacher_id == teacher_id,
+            Reservation.status == "confirmed",
+            Reservation.ends_at > datetime.now(timezone.utc),
+        )
+        .limit(2)
+    ).all()
+
+    if not reservations:
+        return jsonify({"error": "No active or upcoming reservation found for this classroom"}), 404
+
+    if len(reservations) > 1:
+        return jsonify({"error": "Multiple reservations match this classroom"}), 409
+
+    reservation = reservations[0]
+    reservation.status = "cancelled"
+    db.session.commit()
+
+    return jsonify({"success": "Reservation cancelled", "reservation_id": reservation.id}), 200
 
 @api_bp.get("/reservations/me")
 @jwt_required()
@@ -302,6 +318,30 @@ def create_teacher():
 
     return jsonify({"success": "Teacher Accont Created Succefully"}), 201
 
+@api_bp.patch("/teachers/<int:teacher_id>/password")
+@role_required("admin")
+def reset_teacher_password(teacher_id: int):
+    data = request.get_json(silent=True)
+    password = data.get("password") if isinstance(data, dict) else None
+
+    if not isinstance(password, str) or not password.strip():
+        return jsonify({"error": "A new password is required"}), 400
+
+    teacher = db.session.scalar(
+        select(User).where(
+            User.id == teacher_id,
+            User.role == "user",
+            User.deleted.is_(False),
+        )
+    )
+    if teacher is None:
+        return jsonify({"error": "Teacher not found"}), 404
+
+    teacher.password_hash = generate_password_hash(password)
+    db.session.commit()
+
+    return jsonify({"success": "Teacher password reset successfully"}), 200
+
 @api_bp.route("/users/<int:user_id>", methods=["PATCH", "PUT"])
 @jwt_required()
 def update_user(user_id: int):
@@ -385,7 +425,7 @@ def update_user(user_id: int):
             user.deleted = data["deleted"]
             if data["deleted"]:
                 user.active = False
-
+    # TODO : before here you should cancel all of there reservations and free the classroms
     db.session.commit()
 
     return jsonify({

@@ -78,3 +78,64 @@ class ReservationTests(unittest.TestCase):
         self.assertEqual(_parse_iso_dt("2026-12-17T09:00:00Z"), expected)
         self.assertIsNone(_parse_iso_dt("invalid-date"))
         self.assertIsNone(_parse_iso_dt(None))
+
+    def test_only_the_owner_can_cancel_and_free_the_slot(self):
+        app = Flask(__name__)
+        app.config.update(
+            TESTING=True,
+            SQLALCHEMY_DATABASE_URI="sqlite://",
+            JWT_SECRET_KEY="local-test-key-for-cancellation-at-least-32-bytes",
+            SCHOOL_START_HOUR=8,
+            SCHOOL_END_HOUR=20,
+            SCHOOL_HOLIDAYS=set(),
+        )
+        db.init_app(app)
+        JWTManager(app)
+        app.register_blueprint(api_bp)
+
+        with app.app_context():
+            db.create_all()
+            owner = create_user(db, "Owner", "test-password", "owner@example.test")
+            other = create_user(db, "Other Teacher", "test-password", "other@example.test")
+            lab = Lab(name="Cancellation Test Classroom")
+            db.session.add(lab)
+            db.session.commit()
+            lab_id = lab.id
+
+            owner_token = create_access_token(
+                str(owner.id), additional_claims={"role": owner.role}
+            )
+            other_token = create_access_token(
+                str(other.id), additional_claims={"role": other.role}
+            )
+
+        client = app.test_client()
+        owner_headers = {"Authorization": f"Bearer {owner_token}"}
+        other_headers = {"Authorization": f"Bearer {other_token}"}
+
+        campus = ZoneInfo("Africa/Casablanca")
+        day = datetime.now(campus).date() + timedelta(days=2)
+        start = datetime.combine(day, time(10), tzinfo=campus).isoformat()
+        end = datetime.combine(day, time(11), tzinfo=campus).isoformat()
+        slot = {"start_time": start, "end_time": end}
+
+        booking = client.post(
+            "/reservations",
+            headers=owner_headers,
+            json={"lab_id": lab_id, "starts_at": start, "ends_at": end},
+        )
+        self.assertEqual(booking.status_code, 201, booking.get_json())
+
+        blocked = client.post(
+            "/reservations/cancel", headers=other_headers, json={"lab_id": lab_id}
+        )
+        self.assertEqual(blocked.status_code, 404)
+        before = client.get("/labs/availability", headers=owner_headers, query_string=slot)
+        self.assertFalse(before.get_json()["labs"][0]["is_available"])
+
+        cancelled = client.post(
+            "/reservations/cancel", headers=owner_headers, json={"lab_id": lab_id}
+        )
+        self.assertEqual(cancelled.status_code, 200, cancelled.get_json())
+        after = client.get("/labs/availability", headers=owner_headers, query_string=slot)
+        self.assertTrue(after.get_json()["labs"][0]["is_available"])
