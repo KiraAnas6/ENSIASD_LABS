@@ -1,6 +1,3 @@
-// SHOW ANY ACTIONS THAT BEEN DONE
-// THE KEY THING ABOUT THIS PAGE SHOULD BE USE PAGINATION TO NOT OVERLOAD THE BACKEND. ;)
-//placeholder for now, will implement later
 import { useEffect, useState } from "react";
 import {
   LuHistory,
@@ -36,6 +33,23 @@ function formatTimestamp(value) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function formatSessionWindow(startsAt, endsAt) {
+  if (!startsAt && !endsAt) return "—";
+  const startLabel = formatTimestamp(startsAt);
+  const endLabel = formatTimestamp(endsAt);
+  return `${startLabel} — ${endLabel}`;
+}
+
+function statusBadgeStyle(status) {
+  if (status === "confirmed") {
+    return "bg-available/10 text-available";
+  }
+  if (status === "cancelled") {
+    return "bg-out-of-service/10 text-out-of-service";
+  }
+  return "bg-button/10 text-button";
 }
 
 const History = () => {
@@ -93,7 +107,7 @@ const History = () => {
         setError(
           err.response?.data?.error ||
             err.response?.data?.message ||
-            "Unable to load classroom history. Please try again.",
+            "Unable to load reservation history. Please try again.",
         );
       } finally {
         if (!controller.signal.aborted) {
@@ -116,10 +130,7 @@ const History = () => {
     : 0;
 
   const lastRecord = history.length
-    ? Math.min(
-        firstRecord + history.length - 1,
-        pagination.total,
-      )
+    ? Math.min(firstRecord + history.length - 1, pagination.total)
     : 0;
 
   return (
@@ -132,11 +143,11 @@ const History = () => {
           </p>
 
           <h1 className="text-2xl font-bold tracking-tight text-heading md:text-3xl">
-            Classroom History
+            Reservation History
           </h1>
 
           <p className="mt-2 text-sm text-text">
-            Classroom creation records, ordered from newest to oldest.
+            Classroom reservation records, ordered from newest to oldest.
           </p>
         </div>
 
@@ -165,7 +176,7 @@ const History = () => {
               id="history-list-title"
               className="font-semibold text-heading"
             >
-              Creation history
+              Reservation log
             </h2>
 
             <p className="mt-1 text-xs text-text" aria-live="polite">
@@ -185,7 +196,7 @@ const History = () => {
             role="status"
             className="px-6 py-16 text-center text-sm text-text"
           >
-            Loading classroom history...
+            Loading reservation history...
           </div>
         ) : error ? (
           <div className="px-6 py-14 text-center">
@@ -209,18 +220,18 @@ const History = () => {
             />
 
             <h3 className="mt-4 font-semibold text-heading">
-              No history yet
+              No reservations yet
             </h3>
 
             <p className="mt-2 text-sm text-text">
-              Created classrooms will appear here.
+              Classroom reservations will appear here.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">
-                Classroom creation history
+                Classroom reservation history
               </caption>
 
               <thead className="border-b border-border bg-background text-xs uppercase tracking-wide text-text">
@@ -229,10 +240,16 @@ const History = () => {
                     Classroom
                   </th>
                   <th scope="col" className="px-5 py-4">
-                    Action
+                    Teacher
                   </th>
                   <th scope="col" className="px-5 py-4">
-                    Created at
+                    Session window
+                  </th>
+                  <th scope="col" className="px-5 py-4">
+                    Status
+                  </th>
+                  <th scope="col" className="px-5 py-4">
+                    Booked at
                   </th>
                 </tr>
               </thead>
@@ -247,14 +264,31 @@ const History = () => {
                       scope="row"
                       className="whitespace-nowrap px-5 py-4 font-semibold text-heading"
                     >
-                      {record.name}
+                      {record.name || `Room #${record.lab_id}`}
                     </th>
 
                     <td className="px-5 py-4">
-                      <span className="rounded-full bg-button/10 px-3 py-1 text-xs font-semibold capitalize text-button">
-                        {record.operation === "created"
-                          ? "Created"
-                          : record.operation || "Unknown"}
+                      <div className="font-medium text-heading">
+                        {record.teacher_name || `User #${record.teacher_id}`}
+                      </div>
+                      {record.teacher_email && (
+                        <div className="text-xs text-text">
+                          {record.teacher_email}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="whitespace-nowrap px-5 py-4 text-text">
+                      {formatSessionWindow(record.starts_at, record.ends_at)}
+                    </td>
+
+                    <td className="whitespace-nowrap px-5 py-4">
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusBadgeStyle(
+                          record.status,
+                        )}`}
+                      >
+                        {record.status || "Unknown"}
                       </span>
                     </td>
 

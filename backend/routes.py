@@ -10,6 +10,7 @@ from models import *
 from utils import *
 from datetime import datetime, timedelta, timezone
 from flask_jwt_extended import jwt_required
+from sqlalchemy.orm import joinedload
 api_bp = Blueprint("api", __name__)
 
 
@@ -438,10 +439,14 @@ def rename_classroom(lab_id: int):
 def get_lab_history():
     page, per_page = get_pagination_params()
 
-    total = db.session.scalar(select(func.count()).select_from(Lab))
-    labs = db.session.scalars(
-        select(Lab)
-        .order_by(Lab.created_at.desc(), Lab.id.desc())
+    total = db.session.scalar(select(func.count()).select_from(Reservation))
+    reservations = db.session.scalars(
+        select(Reservation)
+        .options(
+            joinedload(Reservation.lab),
+            joinedload(Reservation.teacher),
+        )
+        .order_by(Reservation.created_at.desc(), Reservation.id.desc())
         .offset((page - 1) * per_page)
         .limit(per_page)
     ).all()
@@ -449,12 +454,18 @@ def get_lab_history():
     return jsonify({
         "history": [
             {
-                "id": lab.id,
-                "name": lab.name,
-                "operation": "created",
-                "created_at": lab.created_at.isoformat(),
+                "id": res.id,
+                "lab_id": res.lab_id,
+                "name": res.lab.name if res.lab else None,
+                "teacher_id": res.teacher_id,
+                "teacher_name": res.teacher.name if res.teacher else None,
+                "teacher_email": res.teacher.email if res.teacher else None,
+                "starts_at": res.starts_at.isoformat() if res.starts_at else None,
+                "ends_at": res.ends_at.isoformat() if res.ends_at else None,
+                "status": res.status,
+                "created_at": res.created_at.isoformat() if res.created_at else None,
             }
-            for lab in labs
+            for res in reservations
         ],
         "pagination": {
             "page": page,
@@ -463,7 +474,8 @@ def get_lab_history():
             "pages": (total + per_page - 1) // per_page,
         },
     }), 200
-
+    
+    
 @api_bp.post("/teachers")
 @role_required("admin")
 def create_teacher():
@@ -652,7 +664,7 @@ def search_transfer_teachers():
 
 
 @api_bp.get("/teachers")
-@role_required("admin")
+@role_required("admin") # jwt_required
 def get_all_teachers():
     page, per_page = get_pagination_params()
     search = (request.args.get("search") or "").strip()
