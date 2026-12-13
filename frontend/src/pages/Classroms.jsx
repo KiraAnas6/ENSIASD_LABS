@@ -7,9 +7,12 @@ import {
   LuClock,
   LuCheck,
   LuX,
+  LuPencil,
+  LuTrash2,
 } from "react-icons/lu";
 import { FiMail } from "react-icons/fi";
 import api from "../api";
+import { getTokenPayload } from "../helpers/tokenService";
 import { isAllowed } from "../helpers/rbac";
 import PopUp from "../components/PopUp";
 import { PAGE_SIZE } from "../constants";
@@ -63,7 +66,53 @@ function bookingWindow(start, hours) {
   };
 }
 
+function readCurrentUser() {
+  try {
+    return getTokenPayload();
+  } catch {
+    return null;
+  }
+}
+
+function splitRoomName(name = "") {
+  const match = name.trim().match(/^(.+?)\s+([A-Za-z0-9-]+)$/);
+  if (!match) return { prefix: "", number: "" };
+  return { prefix: match[1], number: match[2] };
+}
+
+function isReservedByCurrentUser(lab, currentUser) {
+  if (!currentUser) return false;
+  if (lab.is_mine === true) return true;
+
+  const currentUserId = Number(currentUser.id ?? currentUser.sub);
+  const reservedById = Number(
+    lab.reserved_by_id ?? lab.user_id ?? lab.reserved_user_id,
+  );
+  if (
+    Number.isInteger(currentUserId) &&
+    currentUserId > 0 &&
+    Number.isInteger(reservedById) &&
+    reservedById > 0
+  ) {
+    return currentUserId === reservedById;
+  }
+
+  const reservedBy = String(lab.reserved_by || "").trim().toLowerCase();
+  if (!reservedBy) return false;
+
+  const currentName = String(currentUser.name || "").trim().toLowerCase();
+  const currentEmail = String(currentUser.email || "").trim().toLowerCase();
+
+  return (
+    (currentName && reservedBy === currentName) ||
+    (currentEmail && reservedBy === currentEmail)
+  );
+}
+
 const Classroms = () => {
+  const currentUser = useMemo(() => readCurrentUser(), []);
+  const canManageClassrooms = isAllowed(["admin"]);
+
   const [popupHidden, setPopupHidden] = useState(true);
   const [labs, setLabs] = useState([]);
   const [search, setSearch] = useState("");
@@ -82,7 +131,11 @@ const Classroms = () => {
   const [loading, setLoading] = useState(false);
   const [submittingId, setSubmittingId] = useState(null);
   const [pendingBooking, setPendingBooking] = useState(null);
+  const [editingLabId, setEditingLabId] = useState(null);
+  const [renamePrefix, setRenamePrefix] = useState("");
+  const [renameNumber, setRenameNumber] = useState("");
   const [error, setError] = useState("");
+  const [statusMessage, setStatusMessage] = useState("");
 
   // Bounds are rounded to match the datetime input's minute precision.
   const bounds = useMemo(() => {
@@ -95,16 +148,23 @@ const Classroms = () => {
     };
   }, []);
 
-  const [immediateWindow, setImmediateWindow] = useState(() => bookingWindow(new Date(), 2));
-  const activeWindow = useMemo(() => (
-    mode === "next_2_hours"
-      ? immediateWindow
-      : bookingWindow(new Date(advanceStart), durationHours)
-  ), [mode, immediateWindow, advanceStart, durationHours]);
+  const [immediateWindow, setImmediateWindow] = useState(() =>
+    bookingWindow(new Date(), 2),
+  );
+  const activeWindow = useMemo(
+    () =>
+      mode === "next_2_hours"
+        ? immediateWindow
+        : bookingWindow(new Date(advanceStart), durationHours),
+    [mode, immediateWindow, advanceStart, durationHours],
+  );
 
   // Flask allows one minute of clock drift. Leave time for the request.
   const refreshIfStale = () => {
-    if (mode !== "next_2_hours" || Date.now() - Date.parse(immediateWindow.startIso) < 45000) {
+    if (
+      mode !== "next_2_hours" ||
+      Date.now() - Date.parse(immediateWindow.startIso) < 45000
+    ) {
       return null;
     }
     const updated = bookingWindow(new Date(), 2);
@@ -183,11 +243,14 @@ const Classroms = () => {
     if (nextMode === "next_2_hours") setImmediateWindow(bookingWindow(new Date(), 2));
     setMode(nextMode);
     setPendingBooking(null);
+    setEditingLabId(null);
     setError("");
+    setStatusMessage("");
   };
 
   const openConfirmation = (lab) => {
     setError("");
+    setStatusMessage("");
 
     if (!activeWindow) {
       setError("Please select a valid start date and time.");
@@ -221,6 +284,7 @@ const Classroms = () => {
 
     setSubmittingId(booking.lab.id);
     setError("");
+    setStatusMessage("");
 
     try {
       await api.post(
@@ -234,12 +298,114 @@ const Classroms = () => {
       );
 
       setPendingBooking(null);
+      setStatusMessage(`${booking.lab.name} reserved successfully.`);
       await fetchLabs();
     } catch (err) {
       setError(
         err.response?.data?.error ||
           err.response?.data?.message ||
           "Unable to complete this reservation. Please try again.",
+      );
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const startRename = (lab) => {
+    const parsed = splitRoomName(lab.name);
+    setError("");
+    setStatusMessage("");
+    setEditingLabId(lab.id);
+    setRenamePrefix(parsed.prefix);
+    setRenameNumber(parsed.number);
+  };
+
+  const cancelRename = () => {
+    setEditingLabId(null);
+    setRenamePrefix("");
+    setRenameNumber("");
+  };
+
+  const handleRenameSubmit = async (event, lab) => {
+    event.preventDefault();
+    if (!canManageClassrooms || submittingId !== null) return;
+
+    const trimmedPrefix = renamePrefix.trim();
+    const trimmedNumber = renameNumber.trim();
+
+    if (!trimmedPrefix || !trimmedNumber) {
+      setError("Prefix and room number are required.");
+      return;
+    }
+
+    setSubmittingId(lab.id);
+    setError("");
+    setStatusMessage("");
+
+    try {
+      const { data } = await api.patch(
+        `/classrooms/${lab.id}`,
+        { prefix: trimmedPrefix, number: trimmedNumber },
+        { skipErrorToast: true },
+      );
+
+      const updatedName = data?.classroom?.name;
+      if (updatedName) {
+        setLabs((prev) =>
+          prev.map((item) =>
+            item.id === lab.id ? { ...item, name: updatedName } : item,
+          ),
+        );
+        setPendingBooking((prev) =>
+          prev?.lab.id === lab.id
+            ? { ...prev, lab: { ...prev.lab, name: updatedName } }
+            : prev,
+        );
+      }
+
+      cancelRename();
+      setStatusMessage(data?.success || "Classroom renamed.");
+      await fetchLabs();
+    } catch (err) {
+      setError(
+        err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Unable to rename this classroom.",
+      );
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleRemoveClassroom = async (lab) => {
+    if (!canManageClassrooms || submittingId !== null) return;
+
+    if (
+      !window.confirm(
+        `Remove "${lab.name}"? Upcoming confirmed reservations for this room will be cancelled.`,
+      )
+    ) {
+      return;
+    }
+
+    setSubmittingId(lab.id);
+    setError("");
+    setStatusMessage("");
+
+    try {
+      const { data } = await api.delete(`/classrooms/${lab.id}`, {
+        skipErrorToast: true,
+      });
+
+      if (editingLabId === lab.id) cancelRename();
+      setPendingBooking((prev) => (prev?.lab.id === lab.id ? null : prev));
+      setStatusMessage(data?.success || "Classroom removed.");
+      await fetchLabs();
+    } catch (err) {
+      setError(
+        err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Unable to remove this classroom.",
       );
     } finally {
       setSubmittingId(null);
@@ -262,7 +428,7 @@ const Classroms = () => {
           </p>
         </div>
 
-        {isAllowed(["admin"]) && (
+        {canManageClassrooms && (
           <button
             type="button"
             onClick={() => setPopupHidden(false)}
@@ -396,13 +562,21 @@ const Classroms = () => {
       </section>
 
       {/* Action feedback */}
-
       {error && (
         <div
           role="alert"
           className="rounded-xl border border-out-of-service/20 bg-out-of-service/10 p-4 text-sm text-out-of-service"
         >
           {error}
+        </div>
+      )}
+
+      {statusMessage && (
+        <div
+          role="status"
+          className="rounded-xl border border-available/20 bg-available/10 p-4 text-sm text-available"
+        >
+          {statusMessage}
         </div>
       )}
 
@@ -560,11 +734,19 @@ const Classroms = () => {
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {sortedLabs.map((lab) => {
               const available = Boolean(lab.is_available);
+              const reservedByMe = !available && isReservedByCurrentUser(lab, currentUser);
+              const isRowBusy = submittingId === lab.id;
+              const isAnyBusy = submittingId !== null;
+              const isRenaming = editingLabId === lab.id;
 
               return (
                 <article
                   key={lab.id}
-                  className="flex flex-col rounded-2xl border border-border bg-surface p-5 shadow-sm transition-shadow hover:shadow-md"
+                  className={`flex flex-col rounded-2xl border bg-surface p-5 shadow-sm transition-shadow hover:shadow-md ${
+                    reservedByMe
+                      ? "border-out-of-service/50 ring-1 ring-out-of-service/20"
+                      : "border-border"
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="rounded-xl bg-background p-3 text-button">
@@ -575,10 +757,16 @@ const Classroms = () => {
                       className={`rounded-full px-3 py-1 text-xs font-semibold ${
                         available
                           ? "bg-available/10 text-available"
-                          : "bg-reserved/10 text-reserved"
+                          : reservedByMe
+                            ? "bg-out-of-service/15 text-out-of-service"
+                            : "bg-reserved/10 text-reserved"
                       }`}
                     >
-                      {available ? "Available" : "Unavailable"}
+                      {available
+                        ? "Available"
+                        : reservedByMe
+                          ? "Reserved by me"
+                          : "Unavailable"}
                     </span>
                   </div>
 
@@ -586,9 +774,83 @@ const Classroms = () => {
                     {lab.name}
                   </h3>
 
+                  {isRenaming && (
+                    <form
+                      onSubmit={(event) => handleRenameSubmit(event, lab)}
+                      className="mt-4 space-y-3 rounded-xl border border-border bg-background p-3.5"
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor={`rename-prefix-${lab.id}`}
+                            className="mb-1 block text-xs font-medium text-text"
+                          >
+                            Prefix
+                          </label>
+                          <input
+                            id={`rename-prefix-${lab.id}`}
+                            type="text"
+                            value={renamePrefix}
+                            onChange={(event) => setRenamePrefix(event.target.value)}
+                            disabled={isAnyBusy}
+                            placeholder="e.g. salle"
+                            className={inputStyle}
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`rename-number-${lab.id}`}
+                            className="mb-1 block text-xs font-medium text-text"
+                          >
+                            Room number
+                          </label>
+                          <input
+                            id={`rename-number-${lab.id}`}
+                            type="text"
+                            value={renameNumber}
+                            onChange={(event) => setRenameNumber(event.target.value)}
+                            disabled={isAnyBusy}
+                            placeholder="e.g. 12"
+                            className={inputStyle}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={isAnyBusy}
+                          onClick={cancelRename}
+                          className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text hover:text-heading disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isAnyBusy}
+                          className="cursor-pointer rounded-lg bg-button px-3 py-1.5 text-xs font-semibold text-button-txt hover:bg-button-hover disabled:opacity-50"
+                        >
+                          {isRowBusy ? "Saving..." : "Save name"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
                   <div className="mb-5 mt-2 flex-1 text-sm leading-relaxed text-text">
                     {available ? (
                       <p>Available for your selected time slot.</p>
+                    ) : reservedByMe ? (
+                      <>
+                        <p className="inline-flex items-center rounded-lg bg-out-of-service/10 px-2.5 py-1 font-semibold text-out-of-service">
+                          Reserved by me
+                        </p>
+                        {lab.reserved_until && (
+                          <p className="mt-2">
+                            Until {formatDateTime(lab.reserved_until)}
+                          </p>
+                        )}
+                      </>
                     ) : (
                       <>
                         <p>This room is booked during the selected period.</p>
@@ -608,12 +870,9 @@ const Classroms = () => {
                         {lab.contact && (
                           <a
                             href={`mailto:${lab.contact}`}
-                            className="mt-2 w-full inline-flex items-center gap-2 rounded-lg bg-button
-     px-4 py-2 text-sm font-medium text-button-txt shadow-sm 
-     transition hover:bg-button/70 
-     focus:outline-none focus:ring-2 focus:ring-button/50 focus:ring-offset-2"
+                            className="mt-2 inline-flex w-full items-center gap-2 rounded-lg bg-button px-4 py-2 text-sm font-medium text-button-txt shadow-sm transition hover:bg-button/70 focus:outline-none focus:ring-2 focus:ring-button/50 focus:ring-offset-2"
                           >
-                            <div className="flex w-fit gap-2 mx-auto">
+                            <div className="mx-auto flex w-fit gap-2">
                               <FiMail className="h-4 w-4" />
                               <span>Contact Email</span>
                             </div>
@@ -622,10 +881,37 @@ const Classroms = () => {
                       </>
                     )}
                   </div>
+
+                  {canManageClassrooms && (
+                    <div className="mb-3 flex gap-2">
+                      <button
+                        type="button"
+                        disabled={isAnyBusy}
+                        onClick={() =>
+                          isRenaming ? cancelRename() : startRename(lab)
+                        }
+                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold text-heading transition-colors hover:bg-border/50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <LuPencil aria-hidden="true" className="h-3.5 w-3.5" />
+                        Rename
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isAnyBusy}
+                        onClick={() => handleRemoveClassroom(lab)}
+                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-out-of-service/10 px-3 py-2 text-xs font-semibold text-out-of-service transition-colors hover:bg-out-of-service/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <LuTrash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        {isRowBusy ? "Removing..." : "Remove"}
+                      </button>
+                    </div>
+                  )}
+
                   {isAllowed(["user"]) && (
                     <button
                       type="button"
-                      disabled={!available || submittingId !== null}
+                      disabled={!available || isAnyBusy}
                       onClick={() => openConfirmation(lab)}
                       className={
                         available
@@ -636,7 +922,9 @@ const Classroms = () => {
                       <LuCalendarDays aria-hidden="true" className="h-4 w-4" />
                       {available
                         ? "Reserve classroom"
-                        : "Currently unavailable"}
+                        : reservedByMe
+                          ? "Reserved by me"
+                          : "Currently unavailable"}
                     </button>
                   )}
                 </article>
@@ -646,7 +934,10 @@ const Classroms = () => {
         )}
 
         {!error && pagination?.pages > 1 && (
-          <nav aria-label="Classroom pages" className="mt-5 flex items-center justify-end gap-3">
+          <nav
+            aria-label="Classroom pages"
+            className="mt-5 flex items-center justify-end gap-3"
+          >
             <button
               type="button"
               className={secondaryButton}
@@ -671,7 +962,7 @@ const Classroms = () => {
       </section>
 
       {/* Existing classroom creation form */}
-      {isAllowed(["admin"]) && !popupHidden && (
+      {canManageClassrooms && !popupHidden && (
         <div className="fixed inset-0 z-50">
           <PopUp
             ishidden={popupHidden}
