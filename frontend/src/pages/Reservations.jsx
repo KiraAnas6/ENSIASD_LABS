@@ -7,7 +7,7 @@ import {
   LuArrowRight,
   LuRefreshCw,
 } from "react-icons/lu";
-
+import { PAGE_SIZE } from "../constants";
 import api from "../api";
 
 const primaryButton =

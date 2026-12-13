@@ -11,7 +11,7 @@ import {
 
 import api from "../api";
 
-const PAGE_SIZE = 10;
+import { PAGE_SIZE } from "../constants";
 
 const buttonStyle =
   "inline-flex items-center justify-center gap-2 rounded-xl " +

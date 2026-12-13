@@ -1,7 +1,19 @@
 
 ## NEW WORK TO BE DONE.
 1. code clean up ( me )
-2. frontend cancel process , transfer process ( ilyasse ) ( wait for aya), resettting password from admin , renaming for the admin for classrooms ( wait for aya )
+2. frontend cancel process , transfer process ( ilyasse ) ( wait for aya), resettting password from admin , renaming for the admin for classrooms ( wait for aya ) , adding pagination to routes of reservations/me and /classrooms/availability (aya)
+``` py
+# this is some devious work this will crash the database , in the future we never call everything from db , always use pagination limit and offset
+labs = db.session.scalars(
+        select(Lab)
+        .where(Lab.deleted.is_(False), Lab.active.is_(True))
+        .order_by(Lab.name.asc())
+    ).all()
+```
+and for ilyasse you should consume the api to add the filters into the page , and don't event the weel use the code I put , you've done it multiple time , use this as default page size , you will find it the pages that need pagination
+``` js
+import { PAGE_SIZE } from "../constants/index"
+```
 3. backend logic handle in room removal and user removal ( aya )
     1. if a room get removed , just cancel of upcoming reservations to that class and set deleted to True that's it . 
     2. if a user get removed , 

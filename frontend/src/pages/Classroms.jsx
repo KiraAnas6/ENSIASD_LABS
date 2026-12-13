@@ -12,7 +12,7 @@ import { FiMail } from "react-icons/fi";
 import api from "../api";
 import { isAllowed } from "../helpers/rbac";
 import PopUp from "../components/PopUp";
-
+import { PAGE_SIZE } from "../constants"
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -113,7 +113,7 @@ const Classroms = () => {
 
       if (search.trim()) params.search = search.trim();
 
-      const response = await api.get("/labs/availability", {
+      const response = await api.get("/classrooms/availability", {
         params,
         skipErrorToast: true,
       });

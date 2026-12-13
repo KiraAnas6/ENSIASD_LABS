@@ -1,5 +1,5 @@
 // This will have configuration that we can use throughout the app
-export const PAGE_SIZE = 12;
+export const PAGE_SIZE = 10;
 // NAV CONFIG
 import {
   FaUsers,

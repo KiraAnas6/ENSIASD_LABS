@@ -49,7 +49,7 @@ def login():
     }), 200
 
 
-@api_bp.get("/labs/availability")
+@api_bp.get("/classrooms/availability")
 @jwt_required()
 def get_labs_availability():
     now = datetime.now(timezone.utc)

@@ -11,8 +11,7 @@ import {
 import { MdAttachEmail } from "react-icons/md";
 import api from "../api";
 import TeacherPopUp from "../components/AddTeacher";
-
-const PAGE_SIZE = 10;
+import { PAGE_SIZE } from "../constants";
 
 const secondaryButton =
   "inline-flex items-center justify-center gap-2 rounded-xl " +
