@@ -53,8 +53,8 @@ def login():
 @jwt_required()
 def get_labs_availability():
     now = datetime.now(timezone.utc)
-    start_dt = _parse_iso_dt(request.args.get("start_time")) or now
-    end_dt = _parse_iso_dt(request.args.get("end_time")) or (start_dt + timedelta(hours=2))
+    start_dt = parse_iso_dt(request.args.get("start_time")) or now
+    end_dt = parse_iso_dt(request.args.get("end_time")) or (start_dt + timedelta(hours=2))
     search = (request.args.get("search") or "").strip().lower()
 
     if end_dt <= start_dt:
@@ -118,8 +118,8 @@ def create_reservation():
     # parsing data from the request
     data = request.get_json(silent=True) or {}
     lab_id = data.get("lab_id")
-    starts_at = _parse_iso_dt(data.get("starts_at"))
-    ends_at = _parse_iso_dt(data.get("ends_at"))
+    starts_at = parse_iso_dt(data.get("starts_at"))
+    ends_at = parse_iso_dt(data.get("ends_at"))
 
     if not lab_id or not starts_at or not ends_at or ends_at <= starts_at:
         return jsonify({"error": "lab_id, starts_at, and ends_at are required"}), 400
@@ -425,7 +425,7 @@ def update_user(user_id: int):
             user.deleted = data["deleted"]
             if data["deleted"]:
                 user.active = False
-
+    # TODO : before here you should cancel all of there reservations and free the classroms
     db.session.commit()
 
     return jsonify({
