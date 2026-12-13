@@ -91,6 +91,7 @@ def get_labs_availability():
         conflict = conflict_by_lab.get(lab.id)
         is_available = conflict is None
         reserved_by = conflict[1].name if conflict else None
+        contact_email = conflict[1].email if conflict else None
         reserved_until = conflict[0].ends_at.isoformat() if conflict else None
 
         payload.append({
@@ -99,6 +100,7 @@ def get_labs_availability():
             "active": lab.active,
             "is_available": is_available,
             "reserved_by": reserved_by,
+            "contact": contact_email,
             "reserved_until": reserved_until,
         })
 
