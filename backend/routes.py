@@ -622,6 +622,35 @@ def update_user(user_id: int):
         },
     }), 200
 
+@api_bp.get("/teachers/search")
+@role_required("user")
+def search_transfer_teachers():
+    sender = db.session.get(User, int(get_jwt_identity()))
+    if not sender or not sender.active or sender.deleted or sender.role != "user":
+        return jsonify({"error": "Active teacher account required"}), 403
+
+    term = request.args.get("search", "").strip().lower()
+    if not term:
+        return jsonify([])
+
+    matches = db.session.execute(
+        select(User.id, User.name, User.email)
+        .where(
+            User.role == "user",
+            User.active.is_(True),
+            User.deleted.is_(False),
+            User.id != sender.id,
+            or_(
+                func.lower(User.name).contains(term, autoescape=True),
+                func.lower(User.email).contains(term, autoescape=True),
+            ),
+        )
+        .order_by(func.lower(User.name), User.id)
+        .limit(3)
+    ).mappings()
+    return jsonify([dict(row) for row in matches])
+
+
 @api_bp.get("/teachers")
 @role_required("admin")
 def get_all_teachers():

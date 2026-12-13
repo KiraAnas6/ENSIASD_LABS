@@ -96,7 +96,6 @@ function Account({ user, isSelf = false }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [accountDeleted, setAccountDeleted] = useState(false);
   const submittingRef = useRef(false);
 
   const handleSave = async (event) => {
@@ -147,35 +146,27 @@ function Account({ user, isSelf = false }) {
     }
   };
 
-  const handleAdminAction = async (updates) => {
-    if (
-      isSelf ||
-      accountDeleted ||
-      submittingRef.current
-    ) {
-      return;
-    }
+  const handleAdminAction = async ({ active: nextActive, cancelBookings }) => {
+    if (isSelf || submittingRef.current) return;
 
-    if (
-      updates.deleted &&
-      !window.confirm(
-        "Delete this teacher account? The teacher will no longer be able to log in.",
-      )
-    ) {
-      return;
-    }
+    if (cancelBookings && !window.confirm(
+      `Disable ${name} (${email}) and cancel all confirmed reservations? Reactivating the account will not restore them.`,
+    )) return;
 
     submittingRef.current = true;
     setLoading(true);
     setError("");
 
     try {
-      const { data } = await api.patch(`/users/${targetId}`, updates, {
-        skipErrorToast: true,
-      });
-
-      if (updates.deleted) setAccountDeleted(true);
-      else setActive(data.user?.active ?? updates.active);
+      const url = `/users/${targetId}`;
+      const config = { skipErrorToast: true };
+      if (cancelBookings) {
+        await api.delete(url, config);
+        setActive(false);
+      } else {
+        const { data } = await api.patch(url, { active: nextActive }, config);
+        setActive(data.user?.active ?? nextActive);
+      }
     } catch (err) {
       setError(
         err.response?.data?.error ||
@@ -228,7 +219,7 @@ function Account({ user, isSelf = false }) {
           <p className="mt-1 break-words text-sm text-text">{email}</p>
           {!isSelf && (
             <p className="mt-1 text-sm text-text">
-              Teacher #{targetId} · {accountDeleted ? "Deleted" : active ? "Active" : "Inactive"}
+              Teacher #{targetId} · {active ? "Active" : "Inactive"}
             </p>
           )}
         </div>
@@ -391,24 +382,24 @@ function Account({ user, isSelf = false }) {
           </h2>
 
           <p className="mt-2 text-sm text-text">
-            Activate, deactivate or delete this teacher account.
+            Deactivating keeps existing reservations. Disabling and cancelling releases all confirmed bookings.
           </p>
 
           <div className="mt-5 flex flex-wrap gap-3">
             {[
               {
                 label: "Activate account",
-                updates: { active: true },
+                active: true,
                 style: "bg-available/10 text-available hover:bg-available/20",
               },
               {
                 label: "Deactivate account",
-                updates: { active: false },
+                active: false,
                 style: "bg-reserved/10 text-reserved hover:bg-reserved/20",
               },
               {
-                label: "Delete account",
-                updates: { deleted: true },
+                label: "Disable and cancel reservations",
+                cancelBookings: true,
                 style:
                   "bg-out-of-service/10 text-out-of-service hover:bg-out-of-service/20",
               },
@@ -416,8 +407,8 @@ function Account({ user, isSelf = false }) {
               <button
                 key={action.label}
                 type="button"
-                disabled={loading || accountDeleted || action.updates.active === active}
-                onClick={() => handleAdminAction(action.updates)}
+                disabled={loading || action.active === active}
+                onClick={() => handleAdminAction(action)}
                 className={`cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${action.style}`}
               >
                 {action.label}
