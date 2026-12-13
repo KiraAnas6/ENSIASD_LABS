@@ -41,7 +41,6 @@ const Profile = ({ id: propId = null }) => {
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [accountDeleted, setAccountDeleted] = useState(false);
 
@@ -61,7 +60,6 @@ const Profile = ({ id: propId = null }) => {
     setEmail(isSelf ? currentUser?.email || "" : "");
     setPassword("");
     setShowPassword(false);
-    setFeedback("");
     setError("");
     setAccountDeleted(false);
   }, [currentUser, isSelf, targetId]);
@@ -72,7 +70,6 @@ const Profile = ({ id: propId = null }) => {
     if (!isSelf || submittingRef.current) return;
 
     setError("");
-    setFeedback("");
 
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
@@ -103,11 +100,6 @@ const Profile = ({ id: propId = null }) => {
 
       setPassword("");
       setShowPassword(false);
-      setFeedback(
-        response.data?.success ||
-          response.data?.message ||
-          "Profile updated successfully.",
-      );
     } catch (err) {
       setError(
         err.response?.data?.error ||
@@ -143,10 +135,11 @@ const Profile = ({ id: propId = null }) => {
     submittingRef.current = true;
     setLoading(true);
     setError("");
-    setFeedback("");
 
     try {
-      const response = await api.patch(`/users/${targetId}`, updates);
+      await api.patch(`/users/${targetId}`, updates, {
+        skipErrorToast: true,
+      });
 
       if (updates.deleted) setAccountDeleted(true);
 
@@ -245,15 +238,6 @@ const Profile = ({ id: propId = null }) => {
         )}
       </section>
 
-      {/* Feedback */}
-      {feedback && (
-        <p
-          role="status"
-          className="rounded-xl border border-available/20 bg-available/10 px-4 py-3 text-sm text-heading"
-        >
-          {feedback}
-        </p>
-      )}
 
       {error && (
         <p

@@ -99,7 +99,7 @@ const PopUp = ({ ishidden, onClose, onSuccess }) => {
       response = await api.post("/classrooms", {
         prefix: cleanedPrefix,
         number: roomNumber,
-      });
+      },{ skipErrorToast: true},);
     } catch (err) {
       setError(
         err.response?.data?.error ||

@@ -18,7 +18,6 @@ def get_current_active_user() -> User | None:
         return None
 
     claims = get_jwt()
-    print(claims)
     return {
         "id": claims.get("id", user_id),
         "name": claims.get("name"),

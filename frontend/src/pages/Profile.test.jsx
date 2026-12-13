@@ -91,9 +91,13 @@ describe("Profile", () => {
       screen.getByRole("button", { name: "Save changes" }),
     );
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Profile updated successfully.",
-    );
+    await waitFor(() => {
+  expect(nameInput).toHaveValue("Updated Teacher");
+
+  expect(
+    screen.getByRole("button", { name: "Save changes" }),
+  ).toBeEnabled();
+});
 
     expect(api.patch).toHaveBeenCalledTimes(1);
 
@@ -130,7 +134,13 @@ describe("Profile", () => {
       screen.getByRole("button", { name: "Save changes" }),
     );
 
-    await screen.findByRole("status");
+    await waitFor(() => {
+  expect(passwordInput).toHaveValue("");
+
+  expect(
+    screen.getByRole("button", { name: "Save changes" }),
+  ).toBeEnabled();
+});
 
     expect(api.patch).toHaveBeenCalledWith("/users/7", {
       name: "Test Teacher",
@@ -258,11 +268,16 @@ describe("Profile", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "Profile updated successfully.",
-      );
-    });
+  expect(api.patch).toHaveBeenCalledTimes(2);
 
+  expect(
+    screen.queryByRole("alert"),
+  ).not.toBeInTheDocument();
+
+  expect(
+    screen.getByRole("button", { name: "Save changes" }),
+  ).toBeEnabled();
+});
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(api.patch).toHaveBeenCalledTimes(2);
   });

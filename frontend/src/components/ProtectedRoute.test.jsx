@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { clearToken } from "../helpers/tokenService";
 
 import ProtectedRoute from "./ProtectedRoute";
 
@@ -130,6 +131,91 @@ describe("ProtectedRoute", () => {
 
     expect(
       screen.getByRole("heading", { name: "This page is restricted" }),
+    ).toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("heading", { name: "Protected content" }),
+    ).not.toBeInTheDocument();
+  });
+});
+describe("Session expiry while a page is open", () => {
+  it("redirects when the token expires without another user action", () => {
+    vi.useFakeTimers();
+
+    let view;
+
+    try {
+      // Existing helper creates a token valid for one hour.
+      storeTestToken("admin");
+      view = renderProtectedPage(["admin"]);
+
+      expect(
+        screen.getByRole("heading", { name: "Protected content" }),
+      ).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(60 * 60 * 1000 + 1);
+      });
+
+      expect(localStorage.getItem("token")).toBeNull();
+
+      expect(
+        screen.getByRole("heading", { name: "Login page" }),
+      ).toBeInTheDocument();
+
+      expect(
+        screen.queryByRole("heading", { name: "Protected content" }),
+      ).not.toBeInTheDocument();
+    } finally {
+      view?.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it("redirects immediately when clearToken is called", async () => {
+    storeTestToken("admin");
+    renderProtectedPage(["admin"]);
+
+    expect(
+      screen.getByRole("heading", { name: "Protected content" }),
+    ).toBeInTheDocument();
+
+    act(() => {
+      // This is also what the API interceptor does after a 401.
+      clearToken();
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "Login page" }),
+    ).toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("heading", { name: "Protected content" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reacts to a logout notification from another tab", async () => {
+    storeTestToken("admin");
+    renderProtectedPage(["admin"]);
+
+    const previousToken = localStorage.getItem("token");
+
+    act(() => {
+      // Simulate the storage change made by another tab.
+      localStorage.removeItem("token");
+
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "token",
+          oldValue: previousToken,
+          newValue: null,
+          storageArea: localStorage,
+        }),
+      );
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "Login page" }),
     ).toBeInTheDocument();
 
     expect(

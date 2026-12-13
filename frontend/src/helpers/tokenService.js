@@ -1,5 +1,8 @@
+const TOKEN_KEY = "token";
+const TOKEN_CHANGED_EVENT = "ensiasd:token-changed";
+
 function getToken() {
-  return localStorage.getItem("token");
+  return localStorage.getItem(TOKEN_KEY);
 }
 
 function getTokenPayload() {
@@ -12,7 +15,6 @@ function getTokenPayload() {
 
     if (parts.length !== 3 || !parts[1]) return null;
 
-    // JWT uses Base64URL rather than standard Base64.
     const base64 = parts[1]
       .replace(/-/g, "+")
       .replace(/_/g, "/");
@@ -44,23 +46,50 @@ function getTokenPayload() {
 }
 
 function isTokenExpired(payload = getTokenPayload()) {
+  const expiresAt = payload?.exp * 1000;
+
   if (
-    !payload ||
-    typeof payload.exp !== "number" ||
-    !Number.isFinite(payload.exp)
+    typeof payload?.exp !== "number" ||
+    !Number.isFinite(expiresAt)
   ) {
     return true;
   }
 
-  return payload.exp * 1000 <= Date.now();
+  return expiresAt <= Date.now();
+}
+
+function notifyTokenChanged() {
+  window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
 }
 
 function clearToken() {
-  localStorage.removeItem("token");
+  localStorage.removeItem(TOKEN_KEY);
+  notifyTokenChanged();
 }
 
 function setToken(token) {
-  localStorage.setItem("token", token);
+  localStorage.setItem(TOKEN_KEY, token);
+  notifyTokenChanged();
+}
+
+// Listen for changes in this tab and other browser tabs.
+function subscribeToTokenChanges(callback) {
+  const handleStorage = (event) => {
+    if (
+      event.storageArea === localStorage &&
+      (event.key === TOKEN_KEY || event.key === null)
+    ) {
+      callback();
+    }
+  };
+
+  window.addEventListener(TOKEN_CHANGED_EVENT, callback);
+  window.addEventListener("storage", handleStorage);
+
+  return () => {
+    window.removeEventListener(TOKEN_CHANGED_EVENT, callback);
+    window.removeEventListener("storage", handleStorage);
+  };
 }
 
 export {
@@ -69,4 +98,5 @@ export {
   isTokenExpired,
   clearToken,
   setToken,
+  subscribeToTokenChanges,
 };
