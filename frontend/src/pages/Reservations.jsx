@@ -104,7 +104,7 @@ const Reservations = () => {
     setError("");
 
     try {
-      const response = await api.get("/reservations/me", { signal });
+      const response = await api.get("/reservations/me", { signal, skipErrorToast: true });
 
       if (signal?.aborted) return;
 

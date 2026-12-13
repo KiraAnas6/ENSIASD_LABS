@@ -94,6 +94,8 @@ const AddTeacher = ({ ishidden, onClose, onSuccess }) => {
         name: trimmedName,
         email: trimmedEmail,
         password,
+      },{
+        skipErrorToast: true,
       });
     } catch (err) {
       setError(

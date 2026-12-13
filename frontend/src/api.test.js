@@ -289,3 +289,78 @@ describe("Interceptor lifecycle", () => {
     expect(addToast).not.toHaveBeenCalled();
   });
 });
+describe("Requests with inline error feedback", () => {
+  it("suppresses an ordinary error toast but still rejects the request", async () => {
+    respondWith(409, {
+      error: "This classroom already exists.",
+    });
+
+    await expect(
+      api.post("/classrooms", {}, { skipErrorToast: true }),
+    ).rejects.toMatchObject({
+      response: { status: 409 },
+    });
+
+    expect(addToast).not.toHaveBeenCalled();
+  });
+
+  it("keeps success notifications enabled", async () => {
+    respondWith(201, {
+      success: "Classroom created successfully.",
+    });
+
+    await api.post(
+      "/classrooms",
+      { prefix: "F", number: 12 },
+      { skipErrorToast: true },
+    );
+
+    expect(addToast).toHaveBeenCalledWith({
+      type: "success",
+      title: "Success",
+      message: "Classroom created successfully.",
+    });
+  });
+
+  it("still clears the token and notifies when the session expires", async () => {
+    localStorage.setItem("token", "expired-token");
+
+    respondWith(401, {
+      msg: "Token has expired",
+    });
+
+    await expect(
+      api.get("/teachers", { skipErrorToast: true }),
+    ).rejects.toMatchObject({
+      response: { status: 401 },
+    });
+
+    expect(localStorage.getItem("token")).toBeNull();
+
+    expect(addToast).toHaveBeenCalledWith({
+      type: "error",
+      title: "Session expired",
+      message: "Token has expired",
+      duration: 0,
+    });
+  });
+
+  it("still notifies when access is denied", async () => {
+    respondWith(403, {
+      error: "You do not have permission.",
+    });
+
+    await expect(
+      api.get("/teachers", { skipErrorToast: true }),
+    ).rejects.toMatchObject({
+      response: { status: 403 },
+    });
+
+    expect(addToast).toHaveBeenCalledWith({
+      type: "error",
+      title: "Access denied",
+      message: "You do not have permission.",
+      duration: 0,
+    });
+  });
+});

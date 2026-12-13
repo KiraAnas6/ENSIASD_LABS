@@ -43,6 +43,8 @@ const Login = () => {
       const response = await api.post("/auth/login", {
         email: trimmedEmail,
         password,
+      },{
+        skipErrorToast: true,
       });
 
       const token = response.data?.token;

@@ -34,7 +34,7 @@ const Teachers = () => {
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [feedback, setFeedback] = useState("");
+  
 
   // Wait until typing pauses before searching.
   useEffect(() => {
@@ -62,6 +62,7 @@ const Teachers = () => {
         const response = await api.get("/teachers", {
           params,
           signal,
+          skipErrorToast: true,
         });
 
         if (signal?.aborted) return;
@@ -94,7 +95,6 @@ const Teachers = () => {
 
   const handleTeacherCreated = () => {
     setActionError("");
-    setFeedback("Teacher account created successfully.");
 
     if (page === 1) {
       fetchTeachers();
@@ -110,43 +110,37 @@ const Teachers = () => {
   };
 
   const handleToggleActive = async (teacher) => {
-    if (actionLoadingId !== null) return;
+  if (actionLoadingId !== null) return;
 
-    const nextActive = teacher.active === false;
+  const nextActive = teacher.active === false;
 
-    setActionLoadingId(teacher.id);
-    setActionError("");
-    setFeedback("");
+  setActionLoadingId(teacher.id);
+  setActionError("");
 
-    try {
-      await api.patch(`/users/${teacher.id}`, {
-        active: nextActive,
-      });
+  try {
+    await api.patch(
+      `/users/${teacher.id}`,
+      { active: nextActive },
+      { skipErrorToast: true },
+    );
 
-      setTeachers((previous) =>
-        previous.map((item) =>
-          item.id === teacher.id
-            ? { ...item, active: nextActive }
-            : item,
-        ),
-      );
-
-      setFeedback(
-        `${teacher.name}'s account has been ${
-          nextActive ? "activated" : "deactivated"
-        }.`,
-      );
-    } catch (err) {
-      setActionError(
-        err.response?.data?.error ||
-          err.response?.data?.message ||
-          "Unable to update this account. Please try again.",
-      );
-    } finally {
-      setActionLoadingId(null);
-    }
-  };
-
+    setTeachers((previous) =>
+      previous.map((item) =>
+        item.id === teacher.id
+          ? { ...item, active: nextActive }
+          : item,
+      ),
+    );
+  } catch (err) {
+    setActionError(
+      err.response?.data?.error ||
+        err.response?.data?.message ||
+        "Unable to update this account. Please try again.",
+    );
+  } finally {
+    setActionLoadingId(null);
+  }
+};
   const firstResult =
     teachers.length > 0 ? (page - 1) * PAGE_SIZE + 1 : 0;
 
@@ -183,16 +177,7 @@ const Teachers = () => {
         </button>
       </header>
 
-      {/* Action feedback */}
-      {feedback && (
-        <div
-          role="status"
-          className="rounded-xl border border-available/20 bg-available/10 px-4 py-3 text-sm text-heading"
-        >
-          {feedback}
-        </div>
-      )}
-
+      
       {actionError && (
         <div
           role="alert"

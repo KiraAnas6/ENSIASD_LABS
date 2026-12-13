@@ -69,7 +69,6 @@ const Classroms = () => {
   const [submittingId, setSubmittingId] = useState(null);
   const [pendingBooking, setPendingBooking] = useState(null);
   const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState("");
 
   // Bounds are rounded to match the datetime input's minute precision.
   const bounds = useMemo(() => {
@@ -117,7 +116,7 @@ const Classroms = () => {
 
       if (search.trim()) params.search = search.trim();
 
-      const response = await api.get("/labs/availability", { params });
+      const response = await api.get("/labs/availability", { params,skipErrorToast: true,});
       setLabs(response.data?.labs || []);
     } catch (err) {
       setError(
@@ -154,12 +153,10 @@ const Classroms = () => {
     setMode(nextMode);
     setPendingBooking(null);
     setError("");
-    setFeedback("");
   };
 
   const openConfirmation = (lab) => {
     setError("");
-    setFeedback("");
 
     if (!activeWindow) {
       setError("Please select a valid start date and time.");
@@ -181,36 +178,37 @@ const Classroms = () => {
   };
 
   const confirmReservation = async () => {
-    if (!pendingBooking || submittingId !== null) return;
+  if (!pendingBooking || submittingId !== null) return;
 
-    const booking = pendingBooking;
-    setSubmittingId(booking.lab.id);
-    setError("");
-    setFeedback("");
+  const booking = pendingBooking;
 
-    try {
-      await api.post("/reservations", {
-        lab_id: booking.lab.id,
-        starts_at: booking.startIso,
-        ends_at: booking.endIso,
-      });
+  setSubmittingId(booking.lab.id);
+  setError("");
 
-      setPendingBooking(null);
-      setFeedback(
-        `${booking.lab.name} reserved from ${booking.startLabel} to ${booking.endLabel}.`,
-      );
+  try {
+    await api.post(
+  "/reservations",
+  {
+    lab_id: booking.lab.id,
+    starts_at: booking.startIso,
+    ends_at: booking.endIso,
+  },
+  { skipErrorToast: true },
+    );
+    
 
-      await fetchLabs();
-    } catch (err) {
-      setError(
-        err.response?.data?.error ||
-          err.response?.data?.message ||
-          "Unable to complete this reservation. Please try again.",
-      );
-    } finally {
-      setSubmittingId(null);
-    }
-  };
+    setPendingBooking(null);
+    await fetchLabs();
+  } catch (err) {
+    setError(
+      err.response?.data?.error ||
+        err.response?.data?.message ||
+        "Unable to complete this reservation. Please try again.",
+    );
+  } finally {
+    setSubmittingId(null);
+  }
+};
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 md:p-6">
@@ -360,18 +358,6 @@ const Classroms = () => {
       </section>
 
       {/* Action feedback */}
-      {feedback && (
-        <div
-          role="status"
-          className="flex items-start gap-3 rounded-xl border border-available/20 bg-available/10 p-4 text-sm text-heading"
-        >
-          <LuCheck
-            aria-hidden="true"
-            className="mt-0.5 h-5 w-5 shrink-0 text-available"
-          />
-          <p>{feedback}</p>
-        </div>
-      )}
 
       {error && (
         <div
@@ -613,7 +599,6 @@ const Classroms = () => {
             ishidden={popupHidden}
             onClose={() => setPopupHidden(true)}
             onSuccess={() => {
-              setFeedback("Classroom created successfully.");
               fetchLabs();
             }}
           />

@@ -77,11 +77,14 @@ describe("Login", () => {
       }),
     ).toBeInTheDocument();
 
-    expect(api.post).toHaveBeenCalledWith("/auth/login", {
-      email: "teacher@example.com",
-      password: "example-password",
-    });
-
+   expect(api.post).toHaveBeenCalledWith(
+  "/auth/login",
+  {
+    email: "teacher@example.com",
+    password: "example-password",
+  },
+  { skipErrorToast: true },
+);
     expect(localStorage.getItem("token")).toBe("test-access-token");
   });
 

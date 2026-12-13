@@ -204,7 +204,7 @@ describe("Teacher creation", () => {
         name: "Test Teacher",
         email: "teacher@example.com",
         password: "example-password",
-      });
+      },{skipErrorToast: true});
     });
 
     expect(
@@ -215,9 +215,6 @@ describe("Teacher creation", () => {
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Teacher account created successfully.",
-    );
 
     expect(api.post).toHaveBeenCalledTimes(1);
     expect(api.get).toHaveBeenCalledTimes(2);
@@ -339,7 +336,7 @@ describe("Teacher account status", () => {
     await waitFor(() => {
       expect(api.patch).toHaveBeenCalledWith("/users/7", {
         active: false,
-      });
+      },{skipErrorToast: true});
 
       expect(
         row.getByText("Inactive", { exact: true }),
@@ -352,9 +349,6 @@ describe("Teacher account status", () => {
       }),
     ).toBeEnabled();
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Test Teacher's account has been deactivated.",
-    );
   });
 
   it("activates an inactive teacher and updates the row", async () => {
@@ -378,7 +372,7 @@ describe("Teacher account status", () => {
     await waitFor(() => {
       expect(api.patch).toHaveBeenCalledWith("/users/7", {
         active: true,
-      });
+      },{skipErrorToast: true});
 
       expect(
         row.getByText("Active", { exact: true }),
@@ -391,9 +385,7 @@ describe("Teacher account status", () => {
       }),
     ).toBeEnabled();
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Test Teacher's account has been activated.",
-    );
+   
   });
 
   it("preserves the original status when the update fails", async () => {
@@ -474,8 +466,6 @@ describe("Teacher account status", () => {
     expect(api.patch).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Test Teacher's account has been deactivated.",
-    );
+    
   });
 });
