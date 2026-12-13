@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import create_access_token
 from sqlalchemy import select, or_, func, update
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 from sqlalchemy import select , and_ , or_ , func
 from werkzeug.security import check_password_hash
@@ -397,6 +398,40 @@ def delete_classroom(lab_id: int):
 
     db.session.commit()
     return jsonify({"success": "Classroom removed"}), 200
+
+@api_bp.patch("/classrooms/<int:lab_id>")
+@role_required("admin")
+def rename_classroom(lab_id: int):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request body must be a JSON object"}), 400
+
+    prefix = data.get("prefix")
+    number = data.get("number")
+
+    if not isinstance(prefix, str) or not prefix.strip():
+        return jsonify({"error": "Prefix is required"}), 400
+    if type(number) not in (str, int) or not str(number).strip():
+        return jsonify({"error": "Room number is required"}), 400
+
+    lab = db.session.scalar(
+        select(Lab).where(Lab.id == lab_id, Lab.deleted.is_(False))
+    )
+    if lab is None:
+        return jsonify({"error": "Classroom not found"}), 404
+
+    lab.name = build_classroom_name(prefix.strip().lower(), str(number).strip())
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"error": "Classroom name already exists"}), 409
+
+    return jsonify({
+        "success": "Classroom renamed",
+        "classroom": {"id": lab.id, "name": lab.name},
+    }), 200
 
 @api_bp.get("/labs/history")
 @role_required("admin")

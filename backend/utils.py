@@ -80,12 +80,14 @@ def create_user(db, name: str, password: str, email: str = None, role: str = "us
     db.session.refresh(new_user)
     return new_user
 
-def create_classroom(db, prefix : str , number : str) -> None:
-    # consturct the name
-    modified = prefix
-    if not prefix.startswith("#") :
-        modified = "#" + prefix
-    name = modified + number
+def build_classroom_name(prefix: str, number: str) -> str:
+    if not prefix.startswith("#"):
+        prefix = "#" + prefix
+    return prefix + number
+
+
+def create_classroom(db, prefix: str, number: str) -> None:
+    name = build_classroom_name(prefix, number)
     new_class = Lab(name=name)
 
     db.session.add(new_class)
