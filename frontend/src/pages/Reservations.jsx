@@ -9,6 +9,9 @@ import {
 } from "react-icons/lu";
 
 import api from "../api";
+import { getTokenPayload } from "../helpers/tokenService";
+
+const transferEnabled = import.meta.env.VITE_ENABLE_TRANSFER === "true";
 
 const primaryButton =
   "inline-flex items-center justify-center gap-2 rounded-xl " +
@@ -99,6 +102,11 @@ const Reservations = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const [pending, setPending] = useState(false);
+  const [transferId, setTransferId] = useState(null);
+  const user = getTokenPayload();
+  const userId = Number(user?.id ?? user?.sub);
+
   const fetchReservations = useCallback(async (signal) => {
     setLoading(true);
     setError("");
@@ -112,6 +120,7 @@ const Reservations = () => {
         ? response.data
         : response.data?.reservations || [];
 
+      setTransferId(null);
       setReservations(list);
     } catch (err) {
       if (signal?.aborted) return;
@@ -133,6 +142,27 @@ const Reservations = () => {
 
     return () => controller.abort();
   }, [fetchReservations]);
+
+  async function updateBooking(reservation, recipientId) {
+    if (pending) return;
+    const roomId = reservation.lab_id;
+    const action = recipientId ? `Transfer to teacher #${recipientId}` : "Cancel reservation";
+    if (!window.confirm(`${action} for ${reservation.lab_name || "room #" + roomId} (booking #${reservation.id})?`)) return;
+
+    setPending(true);
+    try {
+      if (recipientId) {
+        await api.post("/reservations/transfer", { roomId, userId: recipientId });
+      } else {
+        await api.post("/reservations/cancel", { lab_id: roomId });
+      }
+      await fetchReservations();
+    } catch {
+      // The existing API interceptor displays the server error.
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 md:p-6">
@@ -184,7 +214,7 @@ const Reservations = () => {
 
         <button
           type="button"
-          disabled={loading}
+          disabled={loading || pending}
           onClick={() => fetchReservations()}
           className={secondaryButton}
         >
@@ -248,6 +278,13 @@ const Reservations = () => {
               `Lab #${reservation.lab_id}`;
 
             const status = reservation.status || "unknown";
+
+            // /reservations/me is already restricted to the signed-in owner.
+            const canManage = user?.role === "user" && userId > 0 &&
+              status === "confirmed" && reservation.lab_id > 0 &&
+              (reservation.teacher_id == null || reservation.teacher_id === userId);
+            const canTransfer = transferEnabled && canManage &&
+              reservations.filter((item) => item.lab_id === reservation.lab_id).length === 1;
 
             const duration = formatDuration(
               reservation.starts_at,
@@ -318,6 +355,55 @@ const Reservations = () => {
                       </span>
                     )}
                   </footer>
+                  {canManage && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        disabled={pending}
+                        onClick={() => updateBooking(reservation)}
+                      >
+                        Cancel reservation
+                      </button>
+                      {canTransfer && (
+                        <button
+                          type="button"
+                          className={secondaryButton}
+                          disabled={pending}
+                          onClick={() => setTransferId(transferId === reservation.id ? null : reservation.id)}
+                        >
+                          {transferId === reservation.id ? "Close" : "Transfer"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {canTransfer && transferId === reservation.id && (
+                    <form
+                      className="mt-3 flex flex-wrap items-end gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const input = event.currentTarget.elements.recipient;
+                        const id = input.valueAsNumber;
+                        if (!Number.isSafeInteger(id) || id < 1 || id === userId) {
+                          input.setCustomValidity("Enter another teacher’s positive integer ID.");
+                          input.reportValidity();
+                          return;
+                        }
+                        updateBooking(reservation, id);
+                      }}
+                    >
+                      <label className="text-sm text-heading">
+                        Recipient teacher ID
+                        <input
+                          name="recipient" type="number" min="1" required
+                          disabled={pending}
+                          onChange={(event) => event.target.setCustomValidity("")}
+                          className="mt-1 block w-full rounded-xl border border-border bg-background p-3"
+                        />
+                      </label>
+                      <button disabled={pending} className={primaryButton}>Confirm transfer</button>
+                    </form>
+                  )}
                 </article>
               </li>
             );
