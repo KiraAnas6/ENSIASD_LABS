@@ -8,7 +8,7 @@ import {
   LuChevronLeft,
   LuChevronRight,
 } from "react-icons/lu";
-
+import { MdAttachEmail } from "react-icons/md";
 import api from "../api";
 import TeacherPopUp from "../components/AddTeacher";
 
@@ -378,7 +378,10 @@ const Teachers = () => {
                           >
                             View profile
                           </Link>
-
+                          <a className="py-2 gap-2 px-4 flex bg-heading/90 rounded-md text-button-txt" href={`mailto:${teacher.email}`}>
+                            <MdAttachEmail className="text-[18px]"/>
+                            <span>Email</span>
+                          </a>
                           <button
                             type="button"
                             disabled={actionLoadingId !== null}
