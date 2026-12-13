@@ -16,8 +16,10 @@ if __name__ == "__main__":
         raise SystemExit(run_tests())
     with app.app_context():
         db.create_all()
-        # create_user(db, "test user", "admin123", email="tst@example.com", role="admin")  # Create an admin user with a default password
-
+        try :
+            create_user(db, "test user", "admin123", email="tst@example.com", role="admin")  # Create an admin user with a default password
+        except :
+            pass
     host = os.getenv("FLASK_HOST", "127.0.0.1")
     port = int(os.getenv("FLASK_PORT", "5000"))
     debug = os.getenv("FLASK_DEBUG", "true").lower() == "true"

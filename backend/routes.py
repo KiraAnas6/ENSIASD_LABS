@@ -39,12 +39,15 @@ def login():
     if not user or not check_password_hash(user.password_hash, password):
         return jsonify({"error": "Invalid credentials or inactive account"}), 401
 
-    access_token = create_access_token(identity=str(user.id) , additional_claims={
-            "id": user.id,
-            "name": user.name,
-            "email": user.email,
-            "role": user.role,
-        })
+    access_token = create_access_token(
+    identity=str(user.id),
+    expires_delta=timedelta(hours=1),
+    additional_claims={
+        "id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+    })
 
     return jsonify({
         "token": access_token
@@ -604,7 +607,8 @@ def update_user(user_id: int):
             if not password:
                 return jsonify({"error": "Password cannot be empty"}), 400
             # Replace with your User.set_password(password) if your model defines one
-            user.password = generate_password_hash(password)
+            print(generate_password_hash(password))
+            user.password_hash = generate_password_hash(password)
 
     # Admin updates: active (deactivate/reactivate) and deleted (soft delete)
     if is_admin:
@@ -619,7 +623,18 @@ def update_user(user_id: int):
             user.deleted = data["deleted"]
             if data["deleted"]:
                 user.active = False
-    # TODO : before here you should cancel all of there reservations and free the classroms
+        # TODO : before here you should cancel all of there reservations and free the classroms
+        if not user.active or user.deleted:
+            now = datetime.now(timezone.utc)
+            db.session.execute(
+                update(Reservation)
+                .where(
+                    Reservation.teacher_id == user.id,
+                    Reservation.status == "confirmed",
+                    Reservation.ends_at > now,
+                )
+                .values(status="cancelled")
+            )
     db.session.commit()
 
     return jsonify({
