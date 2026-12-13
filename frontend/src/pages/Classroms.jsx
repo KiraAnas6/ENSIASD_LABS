@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LuSearch,
   LuPlus,
@@ -12,7 +12,8 @@ import { FiMail } from "react-icons/fi";
 import api from "../api";
 import { isAllowed } from "../helpers/rbac";
 import PopUp from "../components/PopUp";
-import { PAGE_SIZE } from "../constants"
+import { PAGE_SIZE } from "../constants";
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -51,11 +52,26 @@ function formatDateTime(value) {
   });
 }
 
+function bookingWindow(start, hours) {
+  if (Number.isNaN(start.getTime())) return null;
+  const end = new Date(start.getTime() + hours * HOUR);
+  return {
+    startIso: start.toISOString(),
+    endIso: end.toISOString(),
+    startLabel: formatDateTime(start),
+    endLabel: formatDateTime(end),
+  };
+}
+
 const Classroms = () => {
   const [popupHidden, setPopupHidden] = useState(true);
   const [labs, setLabs] = useState([]);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("available_first");
+
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
+  const requestRef = useRef(null);
 
   const [mode, setMode] = useState("next_2_hours");
   const [advanceStart, setAdvanceStart] = useState(() =>
@@ -79,34 +95,42 @@ const Classroms = () => {
     };
   }, []);
 
-  const activeWindow = useMemo(() => {
-    const start = mode === "next_2_hours" ? new Date() : new Date(advanceStart);
+  const [immediateWindow, setImmediateWindow] = useState(() => bookingWindow(new Date(), 2));
+  const activeWindow = useMemo(() => (
+    mode === "next_2_hours"
+      ? immediateWindow
+      : bookingWindow(new Date(advanceStart), durationHours)
+  ), [mode, immediateWindow, advanceStart, durationHours]);
 
-    // A cleared date input should not crash the page.
-    if (Number.isNaN(start.getTime())) return null;
-
-    const hours = mode === "next_2_hours" ? 2 : durationHours;
-    const end = new Date(start.getTime() + hours * HOUR);
-
-    return {
-      startIso: start.toISOString(),
-      endIso: end.toISOString(),
-      startLabel: formatDateTime(start),
-      endLabel: formatDateTime(end),
-    };
-  }, [mode, advanceStart, durationHours]);
+  // Flask allows one minute of clock drift. Leave time for the request.
+  const refreshIfStale = () => {
+    if (mode !== "next_2_hours" || Date.now() - Date.parse(immediateWindow.startIso) < 45000) {
+      return null;
+    }
+    const updated = bookingWindow(new Date(), 2);
+    setImmediateWindow(updated);
+    return updated;
+  };
 
   const fetchLabs = useCallback(async () => {
+    requestRef.current?.abort();
     if (!activeWindow) {
+      setLoading(false);
+      setPagination(null);
       setLabs([]);
       return;
     }
 
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const { signal } = controller;
     setLoading(true);
     setError("");
 
     try {
       const params = {
+        page,
+        per_page: PAGE_SIZE,
         start_time: activeWindow.startIso,
         end_time: activeWindow.endIso,
       };
@@ -115,22 +139,27 @@ const Classroms = () => {
 
       const response = await api.get("/classrooms/availability", {
         params,
+        signal,
         skipErrorToast: true,
       });
+      if (signal.aborted) return;
       setLabs(response.data?.labs || []);
+      setPagination(response.data?.pagination);
     } catch (err) {
+      if (signal.aborted) return;
       setError(
         err.response?.data?.error ||
           err.response?.data?.message ||
           "Unable to load classrooms. Please try again.",
       );
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [activeWindow, search]);
+  }, [activeWindow, search, page]);
 
   useEffect(() => {
     fetchLabs();
+    return () => requestRef.current?.abort();
   }, [fetchLabs]);
 
   const sortedLabs = useMemo(() => {
@@ -150,6 +179,8 @@ const Classroms = () => {
   const availableCount = labs.filter((lab) => lab.is_available).length;
 
   const changeMode = (nextMode) => {
+    setPage(1);
+    if (nextMode === "next_2_hours") setImmediateWindow(bookingWindow(new Date(), 2));
     setMode(nextMode);
     setPendingBooking(null);
     setError("");
@@ -173,12 +204,18 @@ const Classroms = () => {
 
     setPendingBooking({
       lab,
-      ...activeWindow,
+      ...(refreshIfStale() ?? activeWindow),
     });
   };
 
   const confirmReservation = async () => {
     if (!pendingBooking || submittingId !== null) return;
+
+    const updated = refreshIfStale();
+    if (updated) {
+      setPendingBooking({ lab: pendingBooking.lab, ...updated, refreshed: true });
+      return;
+    }
 
     const booking = pendingBooking;
 
@@ -301,6 +338,7 @@ const Classroms = () => {
                 max={bounds.max}
                 disabled={submittingId !== null}
                 onChange={(event) => {
+                  setPage(1);
                   setAdvanceStart(event.target.value);
                   setPendingBooking(null);
                 }}
@@ -323,6 +361,7 @@ const Classroms = () => {
                 value={durationHours}
                 disabled={submittingId !== null}
                 onChange={(event) => {
+                  setPage(1);
                   setDurationHours(Number(event.target.value));
                   setPendingBooking(null);
                 }}
@@ -387,6 +426,11 @@ const Classroms = () => {
               <p className="mt-2 text-sm text-text">
                 {pendingBooking.startLabel} — {pendingBooking.endLabel}
               </p>
+              {pendingBooking.refreshed && (
+                <p role="status" className="mt-2 text-sm text-text">
+                  The start time changed. Review the new time and confirm again.
+                </p>
+              )}
             </div>
 
             <button
@@ -437,7 +481,7 @@ const Classroms = () => {
                   ? "Availability could not be updated."
                   : !activeWindow
                     ? "Select a booking period."
-                    : `${availableCount} available · ${labs.length} matching rooms`}
+                    : `${availableCount} available on this page · ${pagination?.total ?? labs.length} matching rooms`}
             </p>
           </div>
 
@@ -450,7 +494,10 @@ const Classroms = () => {
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setPage(1);
+                  setSearch(event.target.value);
+                }}
                 placeholder="Search classrooms..."
                 aria-label="Search classrooms"
                 className={`${inputStyle} pl-10 sm:w-60`}
@@ -596,6 +643,30 @@ const Classroms = () => {
               );
             })}
           </div>
+        )}
+
+        {!error && pagination?.pages > 1 && (
+          <nav aria-label="Classroom pages" className="mt-5 flex items-center justify-end gap-3">
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={loading || page <= 1}
+              onClick={() => setPage(page - 1)}
+            >
+              Previous
+            </button>
+            <span className="text-sm text-text">
+              Page {page} of {pagination.pages}
+            </span>
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={loading || page >= pagination.pages}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </button>
+          </nav>
         )}
       </section>
 
