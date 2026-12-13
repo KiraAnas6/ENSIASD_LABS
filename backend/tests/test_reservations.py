@@ -466,3 +466,79 @@ class ReservationTests(unittest.TestCase):
         self.assertEqual(
             [row["id"] for row in upcoming.get_json()["reservations"]], [new_id]
         )
+
+    def test_admin_can_rename_classroom_without_changing_its_booking(self):
+        app = Flask(__name__)
+        app.config.update(
+            TESTING=True,
+            SQLALCHEMY_DATABASE_URI="sqlite://",
+            JWT_SECRET_KEY="local-test-key-for-room-rename-at-least-32-bytes",
+        )
+        db.init_app(app)
+        JWTManager(app)
+        app.register_blueprint(api_bp)
+
+        with app.app_context():
+            db.create_all()
+            admin = create_user(
+                db, "Admin", "test-password", "admin@example.test", role="admin"
+            )
+            teacher = create_user(
+                db, "Teacher", "test-password", "teacher@example.test"
+            )
+            lab = Lab(name="#lab3")
+            db.session.add_all([lab, Lab(name="#lab4")])
+            db.session.flush()
+
+            start = datetime.now(timezone.utc) + timedelta(days=2)
+            booking = Reservation(
+                lab_id=lab.id,
+                teacher_id=teacher.id,
+                starts_at=start,
+                ends_at=start + timedelta(hours=1),
+                day=start.replace(hour=0, minute=0, second=0, microsecond=0),
+                status="confirmed",
+            )
+            db.session.add(booking)
+            db.session.commit()
+
+            room_id = lab.id
+            booking_id = booking.id
+            admin_token = create_access_token(
+                str(admin.id), additional_claims={"role": admin.role}
+            )
+            teacher_token = create_access_token(
+                str(teacher.id), additional_claims={"role": teacher.role}
+            )
+
+        client = app.test_client()
+        path = f"/classrooms/{room_id}"
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+        teacher_headers = {"Authorization": f"Bearer {teacher_token}"}
+
+        blocked = client.patch(
+            path, headers=teacher_headers, json={"prefix": "lab", "number": 12}
+        )
+        self.assertEqual(blocked.status_code, 403)
+
+        renamed = client.patch(
+            path, headers=admin_headers, json={"prefix": "lab", "number": 12}
+        )
+        self.assertEqual(renamed.status_code, 200, renamed.get_json())
+        self.assertEqual(
+            renamed.get_json()["classroom"], {"id": room_id, "name": "#lab12"}
+        )
+
+        duplicate = client.patch(
+            path, headers=admin_headers, json={"prefix": "lab", "number": 4}
+        )
+        self.assertEqual(duplicate.status_code, 409)
+
+        upcoming = client.get("/reservations/me", headers=teacher_headers)
+        self.assertEqual(upcoming.status_code, 200, upcoming.get_json())
+        bookings = upcoming.get_json()["reservations"]
+        self.assertEqual(len(bookings), 1)
+        self.assertEqual(bookings[0]["id"], booking_id)
+        self.assertEqual(bookings[0]["lab_id"], room_id)
+        self.assertEqual(bookings[0]["lab_name"], "#lab12")
+        self.assertEqual(bookings[0]["status"], "confirmed")
