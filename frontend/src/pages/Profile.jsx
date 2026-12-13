@@ -34,35 +34,70 @@ function readCurrentUser() {
 const Profile = ({ id: propId = null }) => {
   const { id: paramId } = useParams();
 
-  const [currentUser] = useState(readCurrentUser);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [accountDeleted, setAccountDeleted] = useState(false);
-
-  const submittingRef = useRef(false);
-
+  const currentUser = readCurrentUser();
   const currentUserId = Number(currentUser?.id ?? currentUser?.sub);
   const targetId = Number(paramId ?? propId ?? currentUserId);
 
-  const validTarget = Number.isInteger(targetId) && targetId > 0;
-  const isSelf = validTarget && targetId === currentUserId;
-  const isAdmin = currentUser?.role === "admin";
+  if (!currentUser || !Number.isInteger(targetId) || targetId < 1) {
+    return <p role="alert" className="p-6">Unable to load this profile. Please log in again.</p>;
+  }
 
-  const roleLabel = isAdmin ? "Administrator" : "Teacher";
+  if (targetId === currentUserId) return <Account key="self" user={currentUser} isSelf />;
+
+  if (currentUser.role !== "admin") {
+    return <p role="alert" className="p-6">You do not have permission to manage this account.</p>;
+  }
+
+  return <TeacherProfile key={targetId} id={targetId} />;
+};
+
+// The API currently exposes teacher details only through the paginated list.
+function TeacherProfile({ id }) {
+  const [teacher, setTeacher] = useState(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    setName(isSelf ? currentUser?.name || "" : "");
-    setEmail(isSelf ? currentUser?.email || "" : "");
-    setPassword("");
-    setShowPassword(false);
-    setError("");
-    setAccountDeleted(false);
-  }, [currentUser, isSelf, targetId]);
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function loadTeacher() {
+      try {
+        for (let page = 1; ; page++) {
+          const { data } = await api.get("/teachers", {
+            params: { page }, signal, skipErrorToast: true,
+          });
+          if (signal.aborted) return;
+          const match = data.teachers.find((item) => item.id === id);
+          if (match) return setTeacher(match);
+          if (page >= (data.pagination?.pages ?? 1)) break;
+        }
+        setError("Teacher not found.");
+      } catch (err) {
+        if (!signal.aborted) setError(err.response?.data?.error || "Unable to load this teacher.");
+      }
+    }
+
+    loadTeacher();
+    return () => controller.abort();
+  }, [id]);
+
+  if (error) return <p role="alert" className="p-6">{error}</p>;
+  if (!teacher) return <p role="status" className="p-6">Loading teacher...</p>;
+  return <Account user={teacher} />;
+}
+
+function Account({ user, isSelf = false }) {
+  const targetId = Number(user.id ?? user.sub);
+  const roleLabel = user.role === "admin" ? "Administrator" : "Teacher";
+  const [active, setActive] = useState(user.active);
+  const [name, setName] = useState(user.name || "");
+  const [email, setEmail] = useState(user.email || "");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [accountDeleted, setAccountDeleted] = useState(false);
+  const submittingRef = useRef(false);
 
   const handleSave = async (event) => {
     event.preventDefault();
@@ -114,9 +149,7 @@ const Profile = ({ id: propId = null }) => {
 
   const handleAdminAction = async (updates) => {
     if (
-      !isAdmin ||
       isSelf ||
-      !validTarget ||
       accountDeleted ||
       submittingRef.current
     ) {
@@ -137,17 +170,12 @@ const Profile = ({ id: propId = null }) => {
     setError("");
 
     try {
-      await api.patch(`/users/${targetId}`, updates, {
+      const { data } = await api.patch(`/users/${targetId}`, updates, {
         skipErrorToast: true,
       });
 
       if (updates.deleted) setAccountDeleted(true);
-
-      setFeedback(
-        response.data?.success ||
-          response.data?.message ||
-          "Account updated successfully.",
-      );
+      else setActive(data.user?.active ?? updates.active);
     } catch (err) {
       setError(
         err.response?.data?.error ||
@@ -159,32 +187,6 @@ const Profile = ({ id: propId = null }) => {
       setLoading(false);
     }
   };
-
-  if (!currentUser || !validTarget) {
-    return (
-      <div className="p-6">
-        <p
-          role="alert"
-          className="rounded-xl border border-border bg-surface p-5 text-sm text-text"
-        >
-          Unable to load this profile. Please log in again.
-        </p>
-      </div>
-    );
-  }
-
-  if (!isSelf && !isAdmin) {
-    return (
-      <div className="p-6">
-        <p
-          role="alert"
-          className="rounded-xl bg-out-of-service/10 p-5 text-sm text-out-of-service"
-        >
-          You do not have permission to manage this account.
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-6">
@@ -220,12 +222,13 @@ const Profile = ({ id: propId = null }) => {
 
         <div className="min-w-0 flex-1">
           <h2 className="break-words text-lg font-semibold capitalize text-heading">
-            {isSelf ? name || "Your account" : `Teacher account #${targetId}`}
+            {name || "Your account"}
           </h2>
 
-          {isSelf && (
-            <p className="mt-1 break-words text-sm text-text">
-              {email}
+          <p className="mt-1 break-words text-sm text-text">{email}</p>
+          {!isSelf && (
+            <p className="mt-1 text-sm text-text">
+              Teacher #{targetId} · {accountDeleted ? "Deleted" : active ? "Active" : "Inactive"}
             </p>
           )}
         </div>
@@ -381,7 +384,7 @@ const Profile = ({ id: propId = null }) => {
       )}
 
       {/* Admin controls for another account */}
-      {!isSelf && isAdmin && (
+      {!isSelf && (
         <section className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
           <h2 className="font-semibold text-heading">
             Account access
@@ -413,7 +416,7 @@ const Profile = ({ id: propId = null }) => {
               <button
                 key={action.label}
                 type="button"
-                disabled={loading || accountDeleted}
+                disabled={loading || accountDeleted || action.updates.active === active}
                 onClick={() => handleAdminAction(action.updates)}
                 className={`cursor-pointer rounded-xl px-4 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${action.style}`}
               >
@@ -431,6 +434,6 @@ const Profile = ({ id: propId = null }) => {
       )}
     </div>
   );
-};
+}
 
 export default Profile;
