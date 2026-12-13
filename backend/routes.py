@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import create_access_token
-from sqlalchemy import select , or_ , func
+from sqlalchemy import select, or_, func, update
 from werkzeug.security import check_password_hash, generate_password_hash
 from sqlalchemy import select , and_ , or_ , func
 from werkzeug.security import check_password_hash
@@ -54,57 +54,68 @@ def login():
 def get_labs_availability():
     now = datetime.now(timezone.utc)
     start_dt = parse_iso_dt(request.args.get("start_time")) or now
-    end_dt = parse_iso_dt(request.args.get("end_time")) or (start_dt + timedelta(hours=2))
+    end_dt = parse_iso_dt(request.args.get("end_time")) or (
+        start_dt + timedelta(hours=2)
+    )
     search = (request.args.get("search") or "").strip().lower()
 
     if end_dt <= start_dt:
         return jsonify({"error": "end_time must be after start_time"}), 400
 
-    labs = db.session.scalars(
-        select(Lab)
-        .where(Lab.deleted.is_(False), Lab.active.is_(True))
-        .order_by(Lab.name.asc())
-    ).all()
-
+    page, per_page = get_pagination_params()
+    filters = [Lab.deleted.is_(False), Lab.active.is_(True)]
     if search:
-        labs = [lab for lab in labs if search in (lab.name or "").lower()]
+        filters.append(func.lower(Lab.name).contains(search, autoescape=True))
 
-    overlapping = db.session.execute(
-        select(Reservation, User)
+    total = db.session.scalar(
+        select(func.count()).select_from(Lab).where(*filters)
+    )
+
+    first_booking_id = (
+        select(Reservation.id)
         .join(User, User.id == Reservation.teacher_id)
         .where(
-            and_(
-                Reservation.status == "confirmed",
-                Reservation.starts_at < end_dt,
-                Reservation.ends_at > start_dt,
-            )
+            Reservation.lab_id == Lab.id,
+            Reservation.status == "confirmed",
+            Reservation.starts_at < end_dt,
+            Reservation.ends_at > start_dt,
         )
+        .order_by(Reservation.starts_at.asc(), Reservation.id.asc())
+        .limit(1)
+        .correlate(Lab)
+        .scalar_subquery()
+    )
+
+    rows = db.session.execute(
+        select(Lab, Reservation, User)
+        .outerjoin_from(Lab, Reservation, Reservation.id == first_booking_id)
+        .outerjoin_from(Reservation, User, User.id == Reservation.teacher_id)
+        .where(*filters)
+        .order_by(Lab.name.asc(), Lab.id.asc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
     ).all()
 
-    conflict_by_lab = {}
-    for res, teacher in overlapping:
-        if res.lab_id not in conflict_by_lab:
-            conflict_by_lab[res.lab_id] = (res, teacher)
-
-    payload = []
-    for lab in labs:
-        conflict = conflict_by_lab.get(lab.id)
-        is_available = conflict is None
-        reserved_by = conflict[1].name if conflict else None
-        contact_email = conflict[1].email if conflict else None
-        reserved_until = conflict[0].ends_at.isoformat() if conflict else None
-
-        payload.append({
-            "id": lab.id,
-            "name": lab.name,
-            "active": lab.active,
-            "is_available": is_available,
-            "reserved_by": reserved_by,
-            "contact": contact_email,
-            "reserved_until": reserved_until,
-        })
-
-    return jsonify({"labs": payload}), 200
+    return jsonify({
+        "labs": [
+            {
+                "id": lab.id,
+                "name": lab.name,
+                "active": lab.active,
+                "is_available": reservation is None,
+                "reserved_by": teacher.name if teacher else None,
+                "contact": teacher.email if teacher else None,
+                "reserved_until": reservation.ends_at.isoformat() if reservation else None,
+            }
+            for lab, reservation, teacher in rows
+        ],
+        "pagination": {
+            "page": page,
+            "per_page": per_page,
+            "total": total,
+            "pages": (total + per_page - 1) // per_page,
+        },
+    }), 200
 
 @api_bp.post("/reservations")
 @role_required("user")
@@ -222,6 +233,79 @@ def cancel_reservation():
 
     return jsonify({"success": "Reservation cancelled", "reservation_id": reservation.id}), 200
 
+@api_bp.post("/reservations/transfer")
+@role_required("user")
+def transfer_reservation():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request body must be a JSON object"}), 400
+
+    lab_id = data.get("roomId")
+    recipient_id = data.get("userId")
+    if type(lab_id) is not int or type(recipient_id) is not int:
+        return jsonify({"error": "roomId and userId must be integers"}), 400
+
+    source_user = get_current_active_user()
+    if source_user is None:
+        return jsonify({"error": "Account inactive or not found"}), 401
+
+    source_id = int(source_user["id"])
+    if source_id == recipient_id:
+        return jsonify({"error": "Choose a different teacher"}), 400
+
+    room = db.session.get(Lab, lab_id)
+    if room is None or not room.active or room.deleted:
+        return jsonify({"error": "Classroom not found or inactive"}), 404
+
+    recipient = db.session.get(User, recipient_id)
+    if recipient is None or recipient.role != "user" or not recipient.active or recipient.deleted:
+        return jsonify({"error": "Receiving teacher not found or inactive"}), 404
+
+    bookings = db.session.scalars(
+        select(Reservation)
+        .where(
+            Reservation.lab_id == lab_id,
+            Reservation.teacher_id == source_id,
+            Reservation.status == "confirmed",
+            Reservation.ends_at > datetime.now(timezone.utc),
+        )
+        .limit(2)
+    ).all()
+
+    if not bookings:
+        return jsonify({"error": "No booking found for this classroom and teacher"}), 404
+    if len(bookings) > 1:
+        return jsonify({"error": "Multiple bookings match this classroom"}), 409
+
+    original = bookings[0]
+    cancelled = db.session.execute(
+        update(Reservation)
+        .where(
+            Reservation.id == original.id,
+            Reservation.status == "confirmed",
+        )
+        .values(status="cancelled")
+    )
+    if cancelled.rowcount != 1:
+        db.session.rollback()
+        return jsonify({"error": "This booking is no longer confirmed"}), 409
+
+    replacement = Reservation(
+        lab_id=lab_id,
+        teacher_id=recipient_id,
+        starts_at=original.starts_at,
+        ends_at=original.ends_at,
+        day=original.day,
+        status="confirmed",
+    )
+    db.session.add(replacement)
+    db.session.commit()
+
+    return jsonify({
+        "success": "Reservation transferred",
+        "reservation_id": replacement.id,
+    }), 200
+
 @api_bp.get("/reservations/me")
 @jwt_required()
 def get_my_upcoming_reservations():
@@ -231,33 +315,49 @@ def get_my_upcoming_reservations():
     except (TypeError, ValueError):
         return jsonify({"error": "Invalid token identity"}), 401
 
+    page, per_page = get_pagination_params()
     now = datetime.now(timezone.utc)
+
+    filters = (
+        Reservation.teacher_id == teacher_id,
+        Reservation.status == "confirmed",
+        Reservation.ends_at >= now,
+    )
+
+    total = db.session.scalar(
+        select(func.count())
+        .select_from(Reservation)
+        .join(Lab, Lab.id == Reservation.lab_id)
+        .where(*filters)
+    )
 
     rows = db.session.execute(
         select(Reservation, Lab)
         .join(Lab, Lab.id == Reservation.lab_id)
-        .where(
-            and_(
-                Reservation.teacher_id == teacher_id,
-                Reservation.status == "confirmed",
-                Reservation.ends_at >= now,
-            )
-        )
-        .order_by(Reservation.starts_at.asc())
+        .where(*filters)
+        .order_by(Reservation.starts_at.asc(), Reservation.id.asc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
     ).all()
 
     return jsonify({
         "reservations": [
             {
-                "id": res.id,
-                "lab_id": res.lab_id,
+                "id": reservation.id,
+                "lab_id": reservation.lab_id,
                 "lab_name": lab.name,
-                "starts_at": res.starts_at.isoformat(),
-                "ends_at": res.ends_at.isoformat(),
-                "status": res.status,
+                "starts_at": reservation.starts_at.isoformat(),
+                "ends_at": reservation.ends_at.isoformat(),
+                "status": reservation.status,
             }
-            for res, lab in rows
-        ]
+            for reservation, lab in rows
+        ],
+        "pagination": {
+            "page": page,
+            "per_page": per_page,
+            "total": total,
+            "pages": (total + per_page - 1) // per_page,
+        },
     }), 200
 
 @api_bp.post("/classrooms")
@@ -272,6 +372,31 @@ def create_class():
     create_classroom(db , prefix , number)
 
     return jsonify({"success": "Classrom Created Succefully"}), 201
+
+@api_bp.delete("/classrooms/<int:lab_id>")
+@role_required("admin")
+def delete_classroom(lab_id: int):
+    lab = db.session.scalar(
+        select(Lab).where(Lab.id == lab_id, Lab.deleted.is_(False))
+    )
+    if lab is None:
+        return jsonify({"error": "Classroom not found"}), 404
+
+    now = datetime.now(timezone.utc)
+    lab.deleted = True
+
+    db.session.execute(
+        update(Reservation)
+        .where(
+            Reservation.lab_id == lab_id,
+            Reservation.status == "confirmed",
+            Reservation.starts_at >= now,
+        )
+        .values(status="cancelled")
+    )
+
+    db.session.commit()
+    return jsonify({"success": "Classroom removed"}), 200
 
 @api_bp.get("/labs/history")
 @role_required("admin")
@@ -344,7 +469,7 @@ def reset_teacher_password(teacher_id: int):
 
     return jsonify({"success": "Teacher password reset successfully"}), 200
 
-@api_bp.route("/users/<int:user_id>", methods=["PATCH", "PUT"])
+@api_bp.route("/users/<int:user_id>", methods=["PATCH", "PUT", "DELETE"])
 @jwt_required()
 def update_user(user_id: int):
     raw_id = get_jwt_identity()
@@ -359,6 +484,9 @@ def update_user(user_id: int):
     is_self = current_user_id == user_id
     is_admin = current_role == "admin"
 
+    if request.method == "DELETE" and not is_admin:
+        return jsonify({"error": "Forbidden"}), 403
+
     if not is_self and not is_admin:
         return jsonify({"error": "Forbidden"}), 403
 
@@ -367,6 +495,23 @@ def update_user(user_id: int):
     )
     if not user:
         return jsonify({"error": "User not found"}), 404
+
+    if request.method == "DELETE":
+        if user.role != "user":
+            return jsonify({"error": "Teacher not found"}), 404
+
+        db.session.execute(
+            update(Reservation)
+            .where(
+                Reservation.teacher_id == user.id,
+                Reservation.status == "confirmed",
+            )
+            .values(status="cancelled")
+        )
+
+        user.active = False
+        db.session.commit()
+        return jsonify({"success": "Teacher account disabled"}), 200
 
     data = request.get_json(silent=True) or {}
     if not data:
