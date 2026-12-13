@@ -1,7 +1,7 @@
 
 ## NEW WORK TO BE DONE.
 1. code clean up ( me )
-2. frontend cancel process , transfer process ( ilyasse ) , resettting password from admin , renaming for the admin
+2. frontend cancel process , transfer process ( ilyasse ) ( wait for aya), resettting password from admin , renaming for the admin for classrooms ( wait for aya )
 3. backend logic handle in room removal and user removal ( aya )
     1. if a room get removed , just cancel of upcoming reservations to that class and set deleted to True that's it . 
     2. if a user get removed , 

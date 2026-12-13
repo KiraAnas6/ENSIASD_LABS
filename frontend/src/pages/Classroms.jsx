@@ -8,7 +8,7 @@ import {
   LuCheck,
   LuX,
 } from "react-icons/lu";
-
+import { FiMail } from "react-icons/fi";
 import api from "../api";
 import { isAllowed } from "../helpers/rbac";
 import PopUp from "../components/PopUp";
@@ -35,9 +35,7 @@ const inputStyle =
 function toLocalInput(date) {
   const offset = date.getTimezoneOffset() * 60 * 1000;
 
-  return new Date(date.getTime() - offset)
-    .toISOString()
-    .slice(0, 16);
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 }
 
 function formatDateTime(value) {
@@ -76,14 +74,13 @@ const Classroms = () => {
     now.setSeconds(0, 0);
 
     return {
-      min: toLocalInput(new Date(now.getTime() + 7 * DAY)),
+      min: toLocalInput(new Date(now.getTime() + 1 * DAY)),
       max: toLocalInput(new Date(now.getTime() + 30 * DAY)),
     };
   }, []);
 
   const activeWindow = useMemo(() => {
-    const start =
-      mode === "next_2_hours" ? new Date() : new Date(advanceStart);
+    const start = mode === "next_2_hours" ? new Date() : new Date(advanceStart);
 
     // A cleared date input should not crash the page.
     if (Number.isNaN(start.getTime())) return null;
@@ -116,7 +113,10 @@ const Classroms = () => {
 
       if (search.trim()) params.search = search.trim();
 
-      const response = await api.get("/labs/availability", { params,skipErrorToast: true,});
+      const response = await api.get("/labs/availability", {
+        params,
+        skipErrorToast: true,
+      });
       setLabs(response.data?.labs || []);
     } catch (err) {
       setError(
@@ -167,7 +167,7 @@ const Classroms = () => {
       mode === "advance" &&
       (advanceStart < bounds.min || advanceStart > bounds.max)
     ) {
-      setError("Choose a start time between 7 and 30 days ahead.");
+      setError("Choose a start time between 1 and 30 days ahead.");
       return;
     }
 
@@ -178,37 +178,36 @@ const Classroms = () => {
   };
 
   const confirmReservation = async () => {
-  if (!pendingBooking || submittingId !== null) return;
+    if (!pendingBooking || submittingId !== null) return;
 
-  const booking = pendingBooking;
+    const booking = pendingBooking;
 
-  setSubmittingId(booking.lab.id);
-  setError("");
+    setSubmittingId(booking.lab.id);
+    setError("");
 
-  try {
-    await api.post(
-  "/reservations",
-  {
-    lab_id: booking.lab.id,
-    starts_at: booking.startIso,
-    ends_at: booking.endIso,
-  },
-  { skipErrorToast: true },
-    );
-    
+    try {
+      await api.post(
+        "/reservations",
+        {
+          lab_id: booking.lab.id,
+          starts_at: booking.startIso,
+          ends_at: booking.endIso,
+        },
+        { skipErrorToast: true },
+      );
 
-    setPendingBooking(null);
-    await fetchLabs();
-  } catch (err) {
-    setError(
-      err.response?.data?.error ||
-        err.response?.data?.message ||
-        "Unable to complete this reservation. Please try again.",
-    );
-  } finally {
-    setSubmittingId(null);
-  }
-};
+      setPendingBooking(null);
+      await fetchLabs();
+    } catch (err) {
+      setError(
+        err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Unable to complete this reservation. Please try again.",
+      );
+    } finally {
+      setSubmittingId(null);
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 md:p-6">
@@ -428,10 +427,7 @@ const Classroms = () => {
       <section aria-labelledby="classroom-list-heading">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2
-              id="classroom-list-heading"
-              className="text-lg font-semibold"
-            >
+            <h2 id="classroom-list-heading" className="text-lg font-semibold">
               Browse classrooms
             </h2>
             <p className="mt-1 text-sm text-text" aria-live="polite">
@@ -525,10 +521,7 @@ const Classroms = () => {
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="rounded-xl bg-background p-3 text-button">
-                      <LuDoorOpen
-                        aria-hidden="true"
-                        className="h-6 w-6"
-                      />
+                      <LuDoorOpen aria-hidden="true" className="h-6 w-6" />
                     </div>
 
                     <span
@@ -565,26 +558,40 @@ const Classroms = () => {
                             Until {formatDateTime(lab.reserved_until)}
                           </p>
                         )}
+                        {lab.contact && (
+                          <a
+                            href={`mailto:${lab.contact}`}
+                            className="mt-2 w-full inline-flex items-center gap-2 rounded-lg bg-button
+     px-4 py-2 text-sm font-medium text-button-txt shadow-sm 
+     transition hover:bg-button/70 
+     focus:outline-none focus:ring-2 focus:ring-button/50 focus:ring-offset-2"
+                          >
+                            <div className="flex w-fit gap-2 mx-auto">
+                              <FiMail className="h-4 w-4" />
+                              <span>Contact Email</span>
+                            </div>
+                          </a>
+                        )}
                       </>
                     )}
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={!available || submittingId !== null}
-                    onClick={() => openConfirmation(lab)}
-                    className={
-                      available
-                        ? `${primaryButton} w-full`
-                        : `${secondaryButton} w-full`
-                    }
-                  >
-                    <LuCalendarDays
-                      aria-hidden="true"
-                      className="h-4 w-4"
-                    />
-                    {available ? "Reserve classroom" : "Currently unavailable"}
-                  </button>
+                  {isAllowed(["user"]) && (
+                    <button
+                      type="button"
+                      disabled={!available || submittingId !== null}
+                      onClick={() => openConfirmation(lab)}
+                      className={
+                        available
+                          ? `${primaryButton} w-full`
+                          : `${secondaryButton} w-full`
+                      }
+                    >
+                      <LuCalendarDays aria-hidden="true" className="h-4 w-4" />
+                      {available
+                        ? "Reserve classroom"
+                        : "Currently unavailable"}
+                    </button>
+                  )}
                 </article>
               );
             })}
