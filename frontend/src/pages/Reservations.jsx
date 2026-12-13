@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   LuCalendarDays,
@@ -10,8 +10,6 @@ import {
 import { PAGE_SIZE } from "../constants";
 import api from "../api";
 import { getTokenPayload } from "../helpers/tokenService";
-
-const transferEnabled = import.meta.env.VITE_ENABLE_TRANSFER === "true";
 
 const primaryButton =
   "inline-flex items-center justify-center gap-2 rounded-xl " +
@@ -97,6 +95,96 @@ function getStatusStyle(status) {
   return "bg-background text-text";
 }
 
+function RecipientSearch({ pending, onTransfer }) {
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState([]);
+  const [message, setMessage] = useState("");
+  const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    const search = query.trim();
+    if (!search || selected) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await api.get("/teachers/search", {
+          params: { search }, signal, skipErrorToast: true,
+        });
+        if (signal.aborted) return;
+        setMatches(data);
+        setMessage(data.length ? "" : "No matching teachers.");
+      } catch {
+        if (!signal.aborted) setMessage("Unable to find teachers. Try again.");
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, selected]);
+
+  function changeSearch(value) {
+    setSelected(null);
+    setQuery(value);
+    setMatches([]);
+    setMessage(value.trim() ? "Searching…" : "");
+  }
+
+  return (
+    <div className="mt-4 space-y-2 text-sm text-heading">
+      {selected ? (
+        <>
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-background p-3">
+            <div className="min-w-0 break-words">
+              <strong>{selected.name}</strong>
+              <p className="text-xs text-text">{selected.email}</p>
+            </div>
+            <button type="button" className="text-button" disabled={pending}
+              onClick={() => changeSearch("")}>
+              Change
+            </button>
+          </div>
+          <button type="button" className={primaryButton} disabled={pending}
+            onClick={() => onTransfer(selected)}>
+            Confirm transfer
+          </button>
+        </>
+      ) : (
+        <>
+          <label className="block">
+            Transfer to
+            <input
+              autoFocus type="search" autoComplete="off" maxLength={180}
+              placeholder="Search by name or email"
+              value={query} disabled={pending}
+              onChange={(event) => changeSearch(event.target.value)}
+              className="mt-1 block w-full rounded-xl border border-border bg-background p-3"
+            />
+          </label>
+          {message && <p role="status" className="text-xs text-text">{message}</p>}
+          {matches.length > 0 && (
+            <ul aria-label="Matching teachers" className="divide-y divide-border rounded-xl border border-border">
+              {matches.map((teacher) => (
+                <li key={teacher.id}>
+                  <button type="button" disabled={pending}
+                    className="w-full cursor-pointer break-words p-3 text-left hover:bg-background focus:bg-background"
+                    onClick={() => setSelected(teacher)}>
+                    <strong>{teacher.name}</strong>
+                    <span className="block text-xs text-text">{teacher.email}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 const Reservations = () => {
   const [reservations, setReservations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -107,56 +195,70 @@ const Reservations = () => {
   const user = getTokenPayload();
   const userId = Number(user?.id ?? user?.sub);
 
-  const fetchReservations = useCallback(async (signal) => {
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+  const total = pagination?.total ?? reservations.length;
+
+  function loadPage(nextPage = page) {
     setLoading(true);
     setError("");
-
-    try {
-      const response = await api.get("/reservations/me", { signal, skipErrorToast: true });
-
-      if (signal?.aborted) return;
-
-      const list = Array.isArray(response.data)
-        ? response.data
-        : response.data?.reservations || [];
-
-      setTransferId(null);
-      setReservations(list);
-    } catch (err) {
-      if (signal?.aborted) return;
-
-      setError(
-        err.response?.data?.error ||
-          err.response?.data?.message ||
-          "Unable to load your reservations. Please try again.",
-      );
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, []);
+    setTransferId(null);
+    if (nextPage === page) setRefresh((value) => value + 1);
+    else setPage(nextPage);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
+    const { signal } = controller;
 
-    fetchReservations(controller.signal);
+    async function fetchReservations() {
+      try {
+        const { data } = await api.get("/reservations/me", {
+          params: { page, per_page: PAGE_SIZE },
+          signal,
+          skipErrorToast: true,
+        });
+        if (signal.aborted) return;
 
+        // Another session may have removed the last booking on this page.
+        const lastPage = Math.max(1, data.pagination?.pages ?? 1);
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+
+        setReservations(Array.isArray(data) ? data : data.reservations || []);
+        setPagination(data.pagination);
+      } catch (err) {
+        if (signal.aborted) return;
+        setError(
+          err.response?.data?.error ||
+            err.response?.data?.message ||
+            "Unable to load your reservations. Please try again.",
+        );
+      }
+      setLoading(false);
+    }
+
+    fetchReservations();
     return () => controller.abort();
-  }, [fetchReservations]);
+  }, [page, refresh]);
 
-  async function updateBooking(reservation, recipientId) {
+  async function updateBooking(reservation, recipient) {
     if (pending) return;
     const roomId = reservation.lab_id;
-    const action = recipientId ? `Transfer to teacher #${recipientId}` : "Cancel reservation";
+    const action = recipient ? `Transfer to ${recipient.name} (${recipient.email})` : "Cancel reservation";
     if (!window.confirm(`${action} for ${reservation.lab_name || "room #" + roomId} (booking #${reservation.id})?`)) return;
 
     setPending(true);
     try {
-      if (recipientId) {
-        await api.post("/reservations/transfer", { roomId, userId: recipientId });
+      if (recipient) {
+        await api.post("/reservations/transfer", { roomId, userId: recipient.id });
       } else {
         await api.post("/reservations/cancel", { lab_id: roomId });
       }
-      await fetchReservations();
+      loadPage(page > 1 && reservations.length === 1 ? page - 1 : page);
     } catch {
       // The existing API interceptor displays the server error.
     } finally {
@@ -205,8 +307,8 @@ const Reservations = () => {
                 ? "Checking your reservations..."
                 : error
                   ? "Unable to update your bookings"
-                  : `${reservations.length} ${
-                      reservations.length === 1 ? "reservation" : "reservations"
+                  : `${total} ${
+                      total === 1 ? "reservation" : "reservations"
                     }`}
             </p>
           </div>
@@ -215,7 +317,7 @@ const Reservations = () => {
         <button
           type="button"
           disabled={loading || pending}
-          onClick={() => fetchReservations()}
+          onClick={() => loadPage()}
           className={secondaryButton}
         >
           <LuRefreshCw aria-hidden="true" className="h-4 w-4" />
@@ -240,7 +342,7 @@ const Reservations = () => {
 
           <button
             type="button"
-            onClick={() => fetchReservations()}
+            onClick={() => loadPage()}
             className={`${secondaryButton} mt-5`}
           >
             <LuRefreshCw aria-hidden="true" className="h-4 w-4" />
@@ -283,8 +385,6 @@ const Reservations = () => {
             const canManage = user?.role === "user" && userId > 0 &&
               status === "confirmed" && reservation.lab_id > 0 &&
               (reservation.teacher_id == null || reservation.teacher_id === userId);
-            const canTransfer = transferEnabled && canManage &&
-              reservations.filter((item) => item.lab_id === reservation.lab_id).length === 1;
 
             const duration = formatDuration(
               reservation.starts_at,
@@ -365,50 +465,49 @@ const Reservations = () => {
                       >
                         Cancel reservation
                       </button>
-                      {canTransfer && (
-                        <button
-                          type="button"
-                          className={secondaryButton}
-                          disabled={pending}
-                          onClick={() => setTransferId(transferId === reservation.id ? null : reservation.id)}
-                        >
-                          {transferId === reservation.id ? "Close" : "Transfer"}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        disabled={pending}
+                        onClick={() => setTransferId(transferId === reservation.id ? null : reservation.id)}
+                      >
+                        {transferId === reservation.id ? "Close" : "Transfer"}
+                      </button>
                     </div>
                   )}
-                  {canTransfer && transferId === reservation.id && (
-                    <form
-                      className="mt-3 flex flex-wrap items-end gap-2"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const input = event.currentTarget.elements.recipient;
-                        const id = input.valueAsNumber;
-                        if (!Number.isSafeInteger(id) || id < 1 || id === userId) {
-                          input.setCustomValidity("Enter another teacher’s positive integer ID.");
-                          input.reportValidity();
-                          return;
-                        }
-                        updateBooking(reservation, id);
-                      }}
-                    >
-                      <label className="text-sm text-heading">
-                        Recipient teacher ID
-                        <input
-                          name="recipient" type="number" min="1" required
-                          disabled={pending}
-                          onChange={(event) => event.target.setCustomValidity("")}
-                          className="mt-1 block w-full rounded-xl border border-border bg-background p-3"
-                        />
-                      </label>
-                      <button disabled={pending} className={primaryButton}>Confirm transfer</button>
-                    </form>
+                  {canManage && transferId === reservation.id && (
+                    <RecipientSearch
+                      pending={pending}
+                      onTransfer={(teacher) => updateBooking(reservation, teacher)}
+                    />
                   )}
                 </article>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {!error && pagination?.pages > 1 && (
+        <nav aria-label="Reservation pages" className="flex items-center justify-end gap-3">
+          <button
+            type="button"
+            className={secondaryButton}
+            disabled={loading || pending || page <= 1}
+            onClick={() => loadPage(page - 1)}
+          >
+            Previous
+          </button>
+          <span className="text-sm text-text">Page {page} of {pagination.pages}</span>
+          <button
+            type="button"
+            className={secondaryButton}
+            disabled={loading || pending || page >= pagination.pages}
+            onClick={() => loadPage(page + 1)}
+          >
+            Next
+          </button>
+        </nav>
       )}
 
       <p className="text-xs text-text">
