@@ -12,8 +12,12 @@ class Config:
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-jwt-secret-change-me")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=8)
 
+<<<<<<< HEAD
+    SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
+=======
     # THIS LINE KEEPS FAILING ?? FOR SOME REASION ?
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL" , "sqlite:///ensias_labs.db")
+>>>>>>> bcb9d7a9dba4c7288cec72d7c041619f0388c267
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
 
