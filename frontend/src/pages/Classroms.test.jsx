@@ -6,16 +6,15 @@ import Classroms from "./Classroms";
 import api from "../api";
 import { getTokenPayload } from "../helpers/tokenService";
 
-// Replace network requests with controllable test functions.
 vi.mock("../api", () => ({
   default: {
     get: vi.fn(),
     post: vi.fn(),
+    patch: vi.fn(),
+    delete: vi.fn(),
   },
 }));
 
-// Control the current account's role.
-// The actual isAllowed helper still runs.
 vi.mock("../helpers/tokenService", () => ({
   getTokenPayload: vi.fn(),
 }));
@@ -27,7 +26,6 @@ async function renderClassrooms(role = "admin") {
 
   render(<Classroms />);
 
-  // Wait for the initial availability request to finish.
   await screen.findByRole("heading", {
     name: "No classrooms found",
   });
@@ -112,7 +110,6 @@ describe("Add Lab interactions", () => {
       data: { success: "Classroom created successfully." },
     });
 
-    // The next availability request includes the new classroom.
     api.get.mockResolvedValueOnce({
       data: {
         labs: [
@@ -138,13 +135,13 @@ describe("Add Lab interactions", () => {
 
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith(
-  "/classrooms",
-  {
-    prefix: "F",
-    number: 12,
-  },
-  { skipErrorToast: true },
-);
+        "/classrooms",
+        {
+          prefix: "F",
+          number: 12,
+        },
+        { skipErrorToast: true },
+      );
     });
 
     expect(
@@ -152,9 +149,9 @@ describe("Add Lab interactions", () => {
     ).toBeVisible();
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledTimes(2);});
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
 
-    
   it("keeps the form open and displays an API error", async () => {
     const user = userEvent.setup();
     await renderClassrooms();
@@ -188,10 +185,103 @@ describe("Add Lab interactions", () => {
     expect(screen.getByLabelText("Room prefix")).toHaveValue("F");
     expect(screen.getByLabelText("Room number")).toHaveValue(12);
 
-    // A failed creation should not refresh the classroom list.
     expect(api.get).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Admin classroom actions", () => {
+  it("renames a classroom and refreshes the list", async () => {
+    const user = userEvent.setup();
+    getTokenPayload.mockReturnValue({
+      id: 1,
+      name: "Admin Account",
+      role: "admin",
+    });
+
+    api.get
+      .mockResolvedValueOnce({
+        data: {
+          labs: [{ id: 12, name: "salle 12", is_available: true }],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          labs: [{ id: 12, name: "salle 14", is_available: true }],
+        },
+      });
+
+    api.patch.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        success: "Classroom renamed",
+        classroom: { id: 12, name: "salle 14" },
+      },
+    });
+
+    render(<Classroms />);
+    await screen.findByRole("heading", { name: "salle 12" });
+
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    const numberInput = screen.getByLabelText("Room number");
+    await user.clear(numberInput);
+    await user.type(numberInput, "14");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+
+    await waitFor(() => {
+      expect(api.patch).toHaveBeenCalledWith(
+        "/classrooms/12",
+        { prefix: "salle", number: "14" },
+        { skipErrorToast: true },
+      );
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "salle 14" }),
+    ).toBeVisible();
+  });
+
+  it("removes a classroom when confirmed", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    getTokenPayload.mockReturnValue({
+      id: 1,
+      name: "Admin Account",
+      role: "admin",
+    });
+
+    api.get
+      .mockResolvedValueOnce({
+        data: {
+          labs: [{ id: 12, name: "salle 12", is_available: true }],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: { labs: [] },
+      });
+
+    api.delete.mockResolvedValueOnce({
+      status: 200,
+      data: { success: "Classroom removed" },
+    });
+
+    render(<Classroms />);
+    await screen.findByRole("heading", { name: "salle 12" });
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => {
+      expect(api.delete).toHaveBeenCalledWith("/classrooms/12", {
+        skipErrorToast: true,
+      });
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "No classrooms found" }),
+    ).toBeVisible();
+  });
+});
+
 describe("Classroom reservations", () => {
   async function renderAvailableClassroom() {
     getTokenPayload.mockReturnValue({
@@ -265,11 +355,10 @@ describe("Classroom reservations", () => {
     ).toBeEnabled();
   });
 
-  it("submits the selected time window and refreshes availability", async () => {
+  it("submits the selected time window and highlights own reservation", async () => {
     const user = userEvent.setup();
     await renderAvailableClassroom();
 
-    // Capture the time window used to display availability.
     const [, availabilityConfig] = api.get.mock.calls[0];
 
     api.post.mockResolvedValueOnce({
@@ -279,7 +368,6 @@ describe("Classroom reservations", () => {
       },
     });
 
-    // After booking, the room is no longer available.
     api.get.mockResolvedValueOnce({
       data: {
         labs: [
@@ -302,21 +390,21 @@ describe("Classroom reservations", () => {
 
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith(
-  "/reservations",
-  {
-    lab_id: 12,
-    starts_at: availabilityConfig.params.start_time,
-    ends_at: availabilityConfig.params.end_time,
-  },
-  { skipErrorToast: true },
-);
+        "/reservations",
+        {
+          lab_id: 12,
+          starts_at: availabilityConfig.params.start_time,
+          ends_at: availabilityConfig.params.end_time,
+        },
+        { skipErrorToast: true },
+      );
     });
 
     expect(api.post).toHaveBeenCalledTimes(1);
 
     expect(
       await screen.findByRole("button", {
-        name: "Currently unavailable",
+        name: "Reserved by me",
       }),
     ).toBeDisabled();
 
@@ -360,7 +448,6 @@ describe("Classroom reservations", () => {
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
 
-    // No successful-booking refresh should occur.
     expect(api.get).toHaveBeenCalledTimes(1);
   });
 
@@ -369,6 +456,7 @@ describe("Classroom reservations", () => {
 
     getTokenPayload.mockReturnValue({
       id: 7,
+      name: "Test Teacher",
       role: "user",
     });
 
@@ -424,7 +512,6 @@ describe("Classroom reservations", () => {
       screen.getByLabelText("Session duration"),
     ).toBeVisible();
 
-    // Wait for availability to reload for the new time window.
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledTimes(2);
 

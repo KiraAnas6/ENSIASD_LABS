@@ -32,9 +32,15 @@ function historyResponse(
 
 const firstRecord = {
   id: 12,
-  name: "#f12",
-  operation: "created",
-  created_at: "2026-12-12T10:00:00",
+  lab_id: 3,
+  name: "salle 12",
+  teacher_id: 5,
+  teacher_name: "Salma Bennani",
+  teacher_email: "salma@ensiasd.ma",
+  starts_at: "2026-12-12T10:00:00Z",
+  ends_at: "2026-12-12T12:00:00Z",
+  status: "confirmed",
+  created_at: "2026-12-12T08:30:00",
 };
 
 beforeEach(() => {
@@ -46,14 +52,16 @@ beforeEach(() => {
 });
 
 describe("History", () => {
-  it("loads classroom creation records from the correct endpoint", async () => {
+  it("loads classroom reservation records from the correct endpoint", async () => {
     render(<History />);
 
     expect(
-      await screen.findByRole("rowheader", { name: "#f12" }),
+      await screen.findByRole("rowheader", { name: "salle 12" }),
     ).toBeVisible();
 
-    expect(screen.getByText("Created", { exact: true })).toBeVisible();
+    expect(screen.getByText("Salma Bennani")).toBeVisible();
+    expect(screen.getByText("salma@ensiasd.ma")).toBeVisible();
+    expect(screen.getByText("confirmed")).toBeVisible();
 
     expect(api.get).toHaveBeenCalledWith(
       "/labs/history",
@@ -76,7 +84,7 @@ describe("History", () => {
     ).toBeDisabled();
   });
 
-  it("displays an empty state when there are no records", async () => {
+  it("displays an empty state when there are no reservations", async () => {
     api.get.mockResolvedValueOnce(
       historyResponse([], 1, 0, 0),
     );
@@ -84,7 +92,7 @@ describe("History", () => {
     render(<History />);
 
     expect(
-      await screen.findByRole("heading", { name: "No history yet" }),
+      await screen.findByRole("heading", { name: "No reservations yet" }),
     ).toBeVisible();
 
     expect(screen.getByText("Showing 0–0 of 0")).toBeVisible();
@@ -96,9 +104,15 @@ describe("History", () => {
 
     const firstPage = Array.from({ length: 10 }, (_, index) => ({
       id: 20 - index,
-      name: `#f${20 - index}`,
-      operation: "created",
-      created_at: "2026-12-12T10:00:00Z",
+      lab_id: 20 - index,
+      name: `salle ${20 - index}`,
+      teacher_id: 5,
+      teacher_name: "Salma Bennani",
+      teacher_email: "salma@ensiasd.ma",
+      starts_at: "2026-12-12T10:00:00Z",
+      ends_at: "2026-12-12T12:00:00Z",
+      status: "confirmed",
+      created_at: "2026-12-12T08:00:00Z",
     }));
 
     api.get
@@ -110,9 +124,15 @@ describe("History", () => {
           [
             {
               id: 10,
-              name: "#f10",
-              operation: "created",
-              created_at: "2026-12-11T10:00:00Z",
+              lab_id: 10,
+              name: "salle 10",
+              teacher_id: 8,
+              teacher_name: "Youssef El Idrissi",
+              teacher_email: "youssef@ensiasd.ma",
+              starts_at: "2026-12-11T14:00:00Z",
+              ends_at: "2026-12-11T16:00:00Z",
+              status: "cancelled",
+              created_at: "2026-12-11T09:00:00Z",
             },
           ],
           2,
@@ -123,19 +143,22 @@ describe("History", () => {
 
     render(<History />);
 
-    await screen.findByRole("rowheader", { name: "#f20" });
+    await screen.findByRole("rowheader", { name: "salle 20" });
 
     await user.click(
       screen.getByRole("button", { name: "Next page" }),
     );
 
     expect(
-      await screen.findByRole("rowheader", { name: "#f10" }),
+      await screen.findByRole("rowheader", { name: "salle 10" }),
     ).toBeVisible();
 
     expect(
-      screen.queryByRole("rowheader", { name: "#f20" }),
+      screen.queryByRole("rowheader", { name: "salle 20" }),
     ).not.toBeInTheDocument();
+
+    expect(screen.getByText("Youssef El Idrissi")).toBeVisible();
+    expect(screen.getByText("cancelled")).toBeVisible();
 
     expect(api.get).toHaveBeenLastCalledWith(
       "/labs/history",
@@ -179,7 +202,7 @@ describe("History", () => {
     );
 
     expect(
-      screen.queryByRole("heading", { name: "No history yet" }),
+      screen.queryByRole("heading", { name: "No reservations yet" }),
     ).not.toBeInTheDocument();
 
     await user.click(
@@ -187,7 +210,7 @@ describe("History", () => {
     );
 
     expect(
-      await screen.findByRole("rowheader", { name: "#f12" }),
+      await screen.findByRole("rowheader", { name: "salle 12" }),
     ).toBeVisible();
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
